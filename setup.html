@@ -81,7 +81,7 @@
     }
     .step p.desc {
       font-size: 13px;
-      color: #86868b;
+      color: #6e6e73;
       margin-bottom: 16px;
       line-height: 1.5;
     }
@@ -124,7 +124,7 @@
     }
     .toggle-row:last-child { border-bottom: none; }
     .toggle-label { font-size: 14px; font-weight: 500; }
-    .toggle-desc { font-size: 12px; color: #86868b; margin-top: 2px; }
+    .toggle-desc { font-size: 12px; color: #6e6e73; margin-top: 2px; }
     .toggle {
       position: relative;
       width: 48px;
@@ -153,7 +153,9 @@
       box-shadow: 0 1px 3px rgba(0,0,0,0.2);
       transition: transform 0.2s;
     }
+    .toggle input:focus-visible + .slider, .btn:focus-visible { outline: 2px solid #0073aa; outline-offset: 2px; }
     .toggle input:checked + .slider { background: #0073aa; }
+    [hidden] { display: none !important; }
     .toggle input:checked + .slider::before { transform: translateX(20px); }
 
     .btn-row {
@@ -173,7 +175,7 @@
     }
     .btn-back {
       background: transparent;
-      color: #86868b;
+      color: #6e6e73;
     }
     .btn-back:hover { color: #1d1d1f; }
     .btn-next {
@@ -201,8 +203,8 @@
       display: none;
     }
     .connection-test.testing { display: block; background: #f0f7ff; color: #0073aa; }
-    .connection-test.success { display: block; background: #f0fff4; color: #34c759; }
-    .connection-test.error { display: block; background: #fff5f5; color: #ff3b30; }
+    .connection-test.success { display: block; background: #f0fff4; color: #1b7a3d; }
+    .connection-test.error { display: block; background: #fff5f5; color: #b3261e; }
 
     .finish-icon {
       text-align: center;
@@ -261,9 +263,9 @@
           <label for="setupUrl">Server-URL</label>
           <input type="url" id="setupUrl" placeholder="https://meine-firma.de" autocomplete="url" spellcheck="false">
         </div>
-        <div class="connection-test" id="connTest"></div>
+        <div class="connection-test" id="connTest" role="status"></div>
         <div class="btn-row">
-          <span></span>
+          <button class="btn btn-secondary" id="btnContinueAnyway" hidden>Trotzdem fortfahren</button>
           <button class="btn btn-next" id="btnStep1Next">Verbindung testen</button>
         </div>
       </div>
@@ -280,26 +282,26 @@
           </div>
         </div>
         <div class="form-group">
-          <label for="setupSynologyPath">Synology Drive Ordner <span style="font-weight:400;color:#86868b;">(optional)</span></label>
+          <label for="setupSynologyPath">Synology Drive Ordner <span style="font-weight:400;color:#6e6e73;">(optional)</span></label>
           <div class="input-row">
             <input type="text" id="setupSynologyPath" readonly>
             <button class="btn btn-secondary" id="btnSetupSynology">Wählen…</button>
           </div>
-          <p style="font-size:12px;color:#86868b;margin-top:4px;">Lokaler Pfad zum Synology Drive Projektordner. Wird für "Ordner öffnen" benötigt.</p>
+          <p style="font-size:12px;color:#6e6e73;margin-top:4px;">Lokaler Pfad zum Synology Drive Projektordner. Wird für "Ordner öffnen" benötigt.</p>
         </div>
         <div class="toggle-row">
           <div>
-            <div class="toggle-label">Dateien automatisch öffnen</div>
-            <div class="toggle-desc">Nach dem Download direkt mit dem Standard-Programm öffnen</div>
+            <label class="toggle-label" for="setupAutoOpen">Dateien automatisch öffnen</label>
+            <div class="toggle-desc">Dokumente nach dem Download direkt mit dem Standard-Programm öffnen</div>
           </div>
           <label class="toggle">
             <input type="checkbox" id="setupAutoOpen" checked>
             <span class="slider"></span>
           </label>
         </div>
-        <div class="toggle-row">
+        <div class="toggle-row" id="autoStartRow">
           <div>
-            <div class="toggle-label">Mit dem System starten</div>
+            <label class="toggle-label" for="setupAutoStart">Mit dem System starten</label>
             <div class="toggle-desc">App automatisch beim Anmelden starten</div>
           </div>
           <label class="toggle">

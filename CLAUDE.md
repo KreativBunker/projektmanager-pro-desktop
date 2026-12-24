@@ -6,7 +6,7 @@ Electron-basierte Desktop-App für ProjektManager Pro (WordPress). Unterstützt 
 
 ## Technologie
 
-- **Runtime**: Electron 33+
+- **Runtime**: Electron 45+ (macOS 13+, Windows/Linux 64-Bit)
 - **Auto-Updates**: electron-updater (GitHub Releases)
 - **Build-System**: electron-builder
 - **Sprache**: JavaScript (Node.js)
@@ -14,7 +14,12 @@ Electron-basierte Desktop-App für ProjektManager Pro (WordPress). Unterstützt 
 ## Projektstruktur
 
 - `main.js` – Electron Hauptprozess
-- `preload.js` – Sicherheitsbrücke (Context Bridge) für die ProjektManager-Ansicht
+- `preload.js` – Sicherheitsbrücke (Context Bridge) für die ProjektManager-Ansicht (nur Portal-Funktionen)
+- `settings-preload.js` – Brücke für Einrichtungsassistent und Einstellungsfenster
+- `site-view.js` – ProjektManager-Ansicht: Navigation, Rechte, Anmeldung, Neuversuch bei Ausfall
+- `downloads.js` – Downloads aus dem Portal
+- `ipc-guard.js` / `external.js` – Absenderprüfung für IPC, Öffnen externer Links
+- `lib/` – reine Logik ohne Electron, getestet in `tests/` (`npm test`)
 - `shell.html` / `shell.js` / `shell-preload.js` – Tab-Leiste des Hauptfensters (ProjektManager | Telefon 3CX) inkl. Verbindungsstatus
 - `threecx.js` – 3CX-Integration (eingebetteter Web-Client, Verbindungs-Monitor, Anrufer-Popup)
 - `caller-popup.*` – natives Anrufer-Popup

@@ -1,6 +1,6 @@
 const { app } = require('electron');
 const path = require('path');
-const fs = require('fs');
+const { createConfigFile } = require('./lib/config-file');
 
 const configPath = path.join(app.getPath('userData'), 'config.json');
 
@@ -12,10 +12,13 @@ const defaults = {
   notificationsEnabled: true,
   notificationSoundEnabled: true,
   autoLoginEnabled: false,
+  autoStart: false,
   // WordPress-Login-Name (nicht geheim) – gespiegelt aus den verschlüsselten
   // Zugangsdaten, damit Abläufe, die nur den Namen brauchen (z. B. „dokumentiert
   // von" beim Anruf), keinen macOS-Schlüsselbund-Dialog auslösen.
   authorLogin: '',
+  // Adresse, für die die gespeicherten Zugangsdaten gelten (nur dort einsetzen).
+  credentialsOrigin: '',
   windowBounds: { width: 1280, height: 800 },
   // 3CX-Integration
   threecxEnabled: false,
@@ -25,30 +28,6 @@ const defaults = {
   threecxMicrophone: true // Mikrofon für den 3CX-Web-Client freigeben (ohne kann 3CX keine Anrufe annehmen)
 };
 
-function load() {
-  try {
-    if (fs.existsSync(configPath)) {
-      const data = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-      return { ...defaults, ...data };
-    }
-  } catch (_) {}
-  return { ...defaults };
-}
+const file = createConfigFile(configPath, defaults);
 
-function save(data) {
-  const current = load();
-  const merged = { ...current, ...data };
-  fs.mkdirSync(path.dirname(configPath), { recursive: true });
-  fs.writeFileSync(configPath, JSON.stringify(merged, null, 2), 'utf-8');
-  return merged;
-}
-
-function get(key) {
-  return load()[key];
-}
-
-function set(key, value) {
-  save({ [key]: value });
-}
-
-module.exports = { load, save, get, set, defaults };
+module.exports = { ...file, defaults };

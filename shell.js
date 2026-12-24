@@ -23,7 +23,7 @@
   const cardReconnect = document.getElementById('cardReconnect');
   const cardSettings = document.getElementById('cardSettings');
 
-  let state = { activeTab: 'site', tabBarVisible: false, status: { state: 'disabled' } };
+  let state = { activeTab: 'site', tabBarVisible: false, status: { state: 'disabled' }, site: { failed: false } };
   let tickTimer = null;
 
   const TITLES = {
@@ -62,8 +62,12 @@
     const kind = st.state || 'disabled';
 
     body.classList.toggle('no-tabs', !state.tabBarVisible);
-    tabSite.classList.toggle('active', state.activeTab === 'site');
-    tabPhone.classList.toggle('active', state.activeTab === 'phone');
+    [[tabSite, 'site'], [tabPhone, 'phone']].forEach(([el, tab]) => {
+      const active = state.activeTab === tab;
+      el.classList.toggle('active', active);
+      el.setAttribute('aria-selected', String(active));
+      el.tabIndex = active ? 0 : -1;
+    });
 
     phoneDot.className = 'dot ' + kind;
     phoneSub.className = 'sub ' + kind;
@@ -76,7 +80,8 @@
     pillReconnect.hidden = !(kind === 'offline' || kind === 'error' || kind === 'login');
 
     const phoneActive = state.activeTab === 'phone';
-    const showPlaceholder = phoneActive && st.presentation === 'placeholder';
+    const siteFailed = !phoneActive && !!(state.site && state.site.failed);
+    const showPlaceholder = siteFailed || (phoneActive && st.presentation === 'placeholder');
     const showBanner = phoneActive && st.presentation === 'view+banner';
     body.classList.toggle('show-placeholder', showPlaceholder);
     body.classList.toggle('show-banner', showBanner);
@@ -86,7 +91,18 @@
       bannerText.textContent = (TITLES[kind] || st.label || '') + (st.detail ? ' – ' + st.detail : '');
     }
 
-    if (showPlaceholder) {
+    if (siteFailed) {
+      card.className = 'card offline';
+      cardTitle.textContent = 'ProjektManager ist nicht erreichbar';
+      cardDetail.textContent = state.site.detail || '';
+      cardHint.textContent = state.site.nextRetryAt ? 'Die App versucht es automatisch erneut.' : '';
+      cardReconnect.textContent = 'Erneut versuchen';
+      cardReconnect.hidden = false;
+      cardSettings.textContent = 'Einstellungen…';
+      renderMeta();
+    } else if (showPlaceholder) {
+      cardReconnect.textContent = 'Jetzt neu verbinden';
+      cardSettings.textContent = '3CX-Einstellungen…';
       card.className = 'card ' + kind;
       cardTitle.textContent = TITLES[kind] || st.label || '';
       cardDetail.textContent = st.detail || '';
@@ -97,9 +113,10 @@
   }
 
   function renderMeta() {
-    const st = state.status || {};
+    const onSite = state.activeTab === 'site';
+    const st = (onSite ? state.site : state.status) || {};
     const parts = [];
-    if (st.url) parts.push('Web-Client: ' + st.url);
+    if (st.url) parts.push((onSite ? 'Server: ' : 'Web-Client: ') + st.url);
     if (st.since && st.state !== 'disabled') parts.push('Seit ' + fmtTime(st.since) + ' (' + fmtDuration(Date.now() - st.since) + ')');
     if (st.nextRetryAt) {
       const rem = st.nextRetryAt - Date.now();
@@ -124,6 +141,11 @@
 
   tabSite.addEventListener('click', () => selectTab('site'));
   tabPhone.addEventListener('click', () => selectTab('phone'));
+  document.getElementById('tabs').addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    (state.activeTab === 'site' ? tabPhone : tabSite).focus();
+  });
 
   function reconnect(btn) {
     if (btn) { btn.disabled = true; setTimeout(() => { btn.disabled = false; }, 3000); }
@@ -131,8 +153,17 @@
   }
   pillReconnect.addEventListener('click', () => reconnect(pillReconnect));
   bannerReconnect.addEventListener('click', () => reconnect(bannerReconnect));
-  cardReconnect.addEventListener('click', () => reconnect(cardReconnect));
+  cardReconnect.addEventListener('click', () => {
+    if (state.activeTab === 'site') window.pmpShell.retrySite();
+    else reconnect(cardReconnect);
+  });
   cardSettings.addEventListener('click', () => window.pmpShell.openSettings());
+
+  const sound = new Audio('assets/sounds/notification.wav');
+  window.pmpShell.onPlaySound(() => {
+    sound.currentTime = 0;
+    sound.play().catch((err) => console.warn('Ton nicht abgespielt:', err.message));
+  });
 
   window.pmpShell.onState((next) => {
     state = Object.assign({}, state, next || {});

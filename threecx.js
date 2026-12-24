@@ -20,10 +20,15 @@
 // Free-Tier-Grenzen: nur EINGEHEND, nur beim KLINGELN, nur solange die App
 // läuft. Keine Dauer/verpasst/ausgehend (das bräuchte 3CX PRO).
 
-const { BrowserWindow, WebContentsView, session, net, ipcMain, shell, screen, systemPreferences } = require('electron');
+const { BrowserWindow, WebContentsView, session, net, screen, systemPreferences } = require('electron');
 const path = require('path');
 const store = require('./store');
 const credentials = require('./credentials');
+const { openExternal } = require('./external');
+const { handleFromWindows, lockLocalWindow } = require('./ipc-guard');
+const { normalizeUrl, isSiteUrl } = require('./lib/urls');
+const { describeApiError } = require('./lib/connection');
+const { rankMatches } = require('./lib/phone');
 
 const PARTITION_3CX = 'persist:3cx';
 const SENTINEL_HOST = 'pmp.local';
@@ -46,6 +51,11 @@ let loadedUrl = '';       // zuletzt in die Ansicht geladene 3CX-URL
 let popupWindow = null;   // natives Anrufer-Popup
 let popupTimer = null;
 let popupAnswered = false; // wurde der aktuelle Anruf an DIESEM Platz angenommen?
+let popupReady = null;    // Promise: Popup geladen, kann Nachrichten empfangen
+let draftCount = 0;       // Anrufe mit ungespeicherter Notiz im geschlossenen Popup
+let callCounter = 0;
+const openCalls = new Map(); // callKey → { phoneNumber, displayName, matchedUserId, logged }
+const MAX_OPEN_CALLS = 30;
 let initialized = false;
 let lastCall = { key: '', at: 0 };
 
@@ -61,6 +71,8 @@ let helpers = {
   getMainWindow: () => null,
   onStatusChange: () => {},
   notify: () => {},
+  getSettingsWindows: () => [],
+  onDraftsChange: () => {},
 };
 
 // ── Verbindungs-Zustand ───────────────────────────────────────
@@ -169,14 +181,6 @@ function getStatus() {
 
 // ── URL-Helfer ────────────────────────────────────────────────
 
-function normalizeUrl(url) {
-  if (!url) return '';
-  let u = String(url).trim();
-  if (!u) return '';
-  if (!u.startsWith('http://') && !u.startsWith('https://')) u = 'https://' + u;
-  return u;
-}
-
 function baseUrl() {
   const site = normalizeUrl(store.get('siteUrl'));
   return site.replace(/\/+$/, '');
@@ -193,9 +197,9 @@ function isSentinel(rawUrl) {
 
 // ── REST-Aufrufe an WordPress ─────────────────────────────────
 
-function apiRequestOnce(method, pathName, query, body) {
+function apiRequestOnce(method, pathName, query, body, connection) {
   return new Promise((resolve, reject) => {
-    const base = baseUrl();
+    const base = connection ? connection.base : baseUrl();
     if (!base) return reject(new Error('siteUrl nicht konfiguriert'));
 
     let url = base + '/wp-json/pmp/v1' + pathName;
@@ -204,8 +208,13 @@ function apiRequestOnce(method, pathName, query, body) {
       if (qs) url += '?' + qs;
     }
 
-    const req = net.request({ method, url, redirect: 'follow' });
-    req.setHeader('X-PMP-Api-Key', String(store.get('threecxApiKey') || ''));
+    const req = net.request({ method, url, redirect: 'manual' });
+    // Der API-Key wird bei Umleitungen mitgesendet – deshalb nur innerhalb des Portals folgen.
+    req.on('redirect', (_status, _method, target) => {
+      if (isSiteUrl(target, base)) req.followRedirect();
+      else { req.abort(); finish(reject, new Error('Umleitung auf eine fremde Adresse')); }
+    });
+    req.setHeader('X-PMP-Api-Key', String((connection ? connection.apiKey : store.get('threecxApiKey')) || ''));
     if (body) req.setHeader('Content-Type', 'application/json');
 
     let data = '';
@@ -216,9 +225,15 @@ function apiRequestOnce(method, pathName, query, body) {
     req.on('response', (res) => {
       res.on('data', (chunk) => { data += chunk; });
       res.on('end', () => {
-        if (res.statusCode >= 500) return finish(reject, new Error('HTTP ' + res.statusCode));
-        try { finish(resolve, JSON.parse(data || '{}')); }
-        catch (_) { finish(resolve, {}); }
+        let parsed = null;
+        try { parsed = JSON.parse(data || '{}'); } catch (_) {}
+        if (res.statusCode >= 400) {
+          const err = new Error((parsed && (parsed.message || parsed.error)) || ('HTTP ' + res.statusCode));
+          err.status = res.statusCode;
+          return finish(reject, err);
+        }
+        if (!parsed) return finish(reject, new Error('Unerwartete Antwort des Servers'));
+        finish(resolve, parsed);
       });
       res.on('error', (err) => finish(reject, err));
     });
@@ -230,11 +245,13 @@ function apiRequestOnce(method, pathName, query, body) {
 }
 
 // Ein Wiederholungsversuch bei Netzwerk-/Serverfehlern, damit ein kurzer
-// Aussetzer nicht gleich ein verlorenes Anrufprotokoll bedeutet.
+// Aussetzer nicht gleich ein verlorenes Anrufprotokoll bedeutet. Abgelehnte
+// Anfragen (4xx, z. B. falscher API-Key) werden durch Wiederholen nicht besser.
 async function apiRequest(method, pathName, query, body) {
   try {
     return await apiRequestOnce(method, pathName, query, body);
   } catch (err) {
+    if (err.status && err.status < 500) throw err;
     console.warn('[3cx] API-Aufruf fehlgeschlagen, wiederhole:', method, pathName, err.message);
     await new Promise((r) => setTimeout(r, 700));
     return apiRequestOnce(method, pathName, query, body);
@@ -273,37 +290,72 @@ async function handleIncomingCall(rawUrl) {
 
   console.log('[3cx] Eingehender Anruf:', phoneNumber, displayName);
 
-  let lookup = { found: false, matches: [] };
+  // Popup sofort zeigen, Kundendaten nachladen: Bei langsamem Server soll die
+  // Nummer trotzdem schon beim Klingeln zu sehen sein.
+  const callKey = ++callCounter;
+  const call = { phoneNumber, displayName, matchedUserId: null, logged: null };
+  openCalls.set(callKey, call);
+  if (openCalls.size > MAX_OPEN_CALLS) openCalls.delete(openCalls.keys().next().value);
+  showCallerPopup({
+    callKey,
+    phoneNumber,
+    displayName,
+    lookup: null,
+    loading: true,
+    ambiguous: false,
+    lookupError: '',
+    matchedProject: null,
+    createCustomerUrl: buildCreateCustomerUrl(phoneNumber),
+  });
+
+  const update = { callKey, loading: false };
   try {
-    lookup = await apiLookup(phoneNumber);
+    const lookup = await apiLookup(phoneNumber);
+    const ranked = rankMatches(lookup.found ? lookup.matches : [], phoneNumber);
+    update.lookup = { ...lookup, found: ranked.matches.length > 0, matches: ranked.matches };
+    update.ambiguous = ranked.ambiguous;
+    // Nur eindeutige Treffer automatisch zuordnen; sonst wählt der Mitarbeiter.
+    if (ranked.matches.length && !ranked.ambiguous) call.matchedUserId = ranked.matches[0].customer_id;
   } catch (err) {
     console.warn('[3cx] Lookup fehlgeschlagen:', err.message);
+    update.lookupError = describeApiError(err);
   }
+  sendToPopup('threecx:update', update);
 
-  const matched = (lookup && lookup.found && lookup.matches && lookup.matches[0]) ? lookup.matches[0] : null;
+  const logged = await logCall(call);
+  if (logged && logged.matchedProject) sendToPopup('threecx:update', { callKey, matchedProject: logged.matchedProject });
+}
 
-  // Protokollierung. Server dedupliziert (gleiche Nummer im Zeitfenster) und
-  // liefert die call_id zurück – auch wenn der Anruf auf mehreren PCs klingelt.
-  let callId = null;
-  let matchedProject = null;
-  try {
-    const res = await apiLog({
-      phoneNumber,
-      displayName,
+// Anruf protokollieren. Der Server dedupliziert (gleiche Nummer im Zeitfenster)
+// und liefert die call_id zurück – auch wenn der Anruf auf mehreren PCs
+// klingelt. Schlägt es fehl, versucht das Speichern der Notiz es erneut.
+function logCall(call) {
+  if (!call.logged) {
+    call.logged = apiLog({
+      phoneNumber: call.phoneNumber,
+      displayName: call.displayName,
       direction: 'in',
-      matched_user_id: matched ? matched.customer_id : null,
+      matched_user_id: call.matchedUserId,
+    }).then((res) => {
+      if (!res.call_id) throw new Error('Keine Anruf-Nummer erhalten');
+      return { callId: res.call_id, matchedProject: res.matched_project_id || null };
+    }).catch((err) => {
+      console.warn('[3cx] Log fehlgeschlagen:', err.message);
+      call.logged = null;
+      call.logError = err;
+      return null;
     });
-    if (res && res.call_id) {
-      callId = res.call_id;
-      matchedProject = res.matched_project_id || null;
-    }
-  } catch (err) {
-    console.warn('[3cx] Log fehlgeschlagen:', err.message);
   }
+  return call.logged;
+}
 
-  const createCustomerUrl = buildCreateCustomerUrl(phoneNumber);
-
-  showCallerPopup({ phoneNumber, displayName, lookup, callId, matchedProject, createCustomerUrl });
+// call_id zu einem Anruf; wartet auf ein noch laufendes Protokollieren.
+async function callIdFor(callKey) {
+  const call = openCalls.get(callKey);
+  if (!call) throw new Error('Der Anruf ist nicht mehr bekannt.');
+  const logged = (await call.logged) || (await logCall(call));
+  if (!logged) throw call.logError;
+  return logged.callId;
 }
 
 // URL der Frontend-Kundenregistrierung mit vorbelegter Telefonnummer.
@@ -358,25 +410,16 @@ function showCallerPopup(payload) {
         nodeIntegration: false,
       },
     });
-    popupWindow.loadFile(path.join(__dirname, 'caller-popup.html'));
-    popupWindow.on('closed', () => { popupWindow = null; });
+    lockLocalWindow(popupWindow);
+    popupReady = popupWindow.loadFile(path.join(__dirname, 'caller-popup.html'));
+    popupWindow.on('closed', () => { popupWindow = null; setDraftCount(0); });
   } else {
     popupWindow.setPosition(x, y);
   }
 
   popupWindow.setAlwaysOnTop(true, 'screen-saver');
 
-  const send = () => {
-    if (popupWindow && !popupWindow.isDestroyed()) {
-      popupWindow.webContents.send('threecx:data', payload);
-    }
-  };
-  if (popupWindow.webContents.isLoading()) {
-    popupWindow.webContents.once('did-finish-load', send);
-  } else {
-    send();
-  }
-
+  sendToPopup('threecx:call', payload);
   popupWindow.showInactive();
 
   // Auto-Ausblenden gilt nur für NICHT angenommene Anrufe. Wer das Gespräch hier
@@ -388,8 +431,43 @@ function showCallerPopup(payload) {
   if (isNaN(secs) || secs < 60) secs = 60;
   if (popupTimer) clearTimeout(popupTimer);
   popupTimer = setTimeout(() => {
-    if (!popupAnswered && popupWindow && !popupWindow.isDestroyed()) popupWindow.hide();
+    if (!popupAnswered) hidePopup();
   }, secs * 1000);
+}
+
+// Nachricht ans Popup, sobald es geladen ist (Reihenfolge bleibt erhalten).
+function sendToPopup(channel, payload) {
+  const win = popupWindow;
+  if (!win || win.isDestroyed()) return;
+  popupReady.then(() => {
+    if (!win.isDestroyed()) win.webContents.send(channel, payload);
+  }).catch((err) => console.warn('[3cx] Popup nicht geladen:', err.message));
+}
+
+function hidePopup() {
+  if (!popupWindow || popupWindow.isDestroyed()) return;
+  if (popupTimer) { clearTimeout(popupTimer); popupTimer = null; }
+  popupWindow.hide();
+  // Das Popup verwirft daraufhin erledigte Anrufe und meldet offene Notizen.
+  sendToPopup('threecx:hidden');
+}
+
+function destroyPopup() {
+  if (popupTimer) { clearTimeout(popupTimer); popupTimer = null; }
+  if (popupWindow && !popupWindow.isDestroyed()) popupWindow.destroy();
+}
+
+function setDraftCount(count) {
+  if (draftCount === count) return;
+  draftCount = count;
+  helpers.onDraftsChange();
+}
+
+// Geschlossenes Popup mit den ungespeicherten Notizen wieder zeigen.
+function showDrafts() {
+  if (!draftCount || !popupWindow || popupWindow.isDestroyed()) return;
+  sendToPopup('threecx:show-drafts');
+  popupWindow.show();
 }
 
 // Der Anruf wurde an DIESEM Platz angenommen → Popup offen halten. Greift nur,
@@ -402,7 +480,7 @@ function markCallAnswered() {
   popupAnswered = true;
   if (popupTimer) { clearTimeout(popupTimer); popupTimer = null; }
   popupWindow.setAlwaysOnTop(true, 'screen-saver');
-  popupWindow.webContents.send('threecx:answered');
+  sendToPopup('threecx:answered', callCounter);
 }
 
 // ── Eingebettete 3CX-Ansicht ──────────────────────────────────
@@ -447,7 +525,7 @@ function attachInterceptors(wc) {
       return { action: 'deny' };
     }
     // Andere Fenster/Links des 3CX-Clients im Systembrowser öffnen.
-    try { shell.openExternal(url); } catch (_) {}
+    openExternal(url);
     return { action: 'deny' };
   });
 
@@ -900,6 +978,7 @@ function onMainWindowClosed() {
   clearRetry();
   stopProbing();
   phoneView = null;
+  destroyPopup(); // sonst hielte das unsichtbare Fenster die App am Leben
   recomputeStatus();
 }
 
@@ -908,6 +987,7 @@ function applyConfig() {
   if (!isEnabled()) {
     stopProbing();
     destroyPhoneView();
+    if (!draftCount) destroyPopup();
     recomputeStatus();
     return;
   }
@@ -936,19 +1016,24 @@ function init(injected) {
   }
   initialized = true;
 
-  ipcMain.handle('threecx:open-url', (_e, url) => {
+  const popup = () => [popupWindow];
+  const shellWindow = () => [helpers.getMainWindow()];
+
+  handleFromWindows('threecx:open-url', popup, (_e, url) => {
     if (url && typeof url === 'string') helpers.openInMainWindow(url);
-    if (popupWindow && !popupWindow.isDestroyed()) popupWindow.hide();
+    hidePopup();
     return true;
   });
 
-  ipcMain.handle('threecx:close-popup', () => {
-    if (popupWindow && !popupWindow.isDestroyed()) popupWindow.hide();
+  handleFromWindows('threecx:close-popup', popup, () => {
+    hidePopup();
     return true;
   });
+
+  handleFromWindows('threecx:drafts', popup, (_e, count) => { setDraftCount(Number(count) || 0); });
 
   // Auto-Ausblenden abbrechen, sobald der Nutzer mit dem Popup interagiert.
-  ipcMain.handle('threecx:keep-open', () => {
+  handleFromWindows('threecx:keep-open', popup, () => {
     if (popupTimer) { clearTimeout(popupTimer); popupTimer = null; }
     return true;
   });
@@ -960,54 +1045,58 @@ function init(injected) {
   // Bewusst nur den Klartext-Login (getAuthorLogin) lesen – NICHT die
   // verschlüsselten Zugangsdaten entschlüsseln. Sonst würde macOS bei jedem
   // Speichern einer Anruf-Notiz den Schlüsselbund-Passwortdialog zeigen.
-  ipcMain.handle('threecx:save-note', async (_e, payload) => {
+  handleFromWindows('threecx:save-note', popup, async (_e, callKey, payload) => {
     try {
-      const body = Object.assign({}, payload || {});
+      const body = Object.assign({}, payload || {}, { call_id: await callIdFor(callKey) });
       const authorLogin = credentials.getAuthorLogin();
       if (authorLogin) body.author_login = authorLogin;
       const res = await apiRequest('POST', '/call-note', null, body);
       return { ok: !!(res && res.saved) };
     } catch (err) {
       console.warn('[3cx] Notiz speichern fehlgeschlagen:', err.message);
-      return { ok: false, error: err.message };
+      return { ok: false, error: describeApiError(err) };
     }
   });
 
-  ipcMain.handle('threecx:search-customers', async (_e, q) => {
+  handleFromWindows('threecx:search-customers', popup, async (_e, q) => {
     try {
       const res = await apiRequest('GET', '/customer-search', { q: String(q || '') });
       return { ok: true, customers: (res && Array.isArray(res.customers)) ? res.customers : [] };
     } catch (err) {
       console.warn('[3cx] Kundensuche fehlgeschlagen:', err.message);
-      return { ok: false, customers: [], error: err.message };
+      return { ok: false, customers: [], error: describeApiError(err) };
     }
   });
 
   // Anrufernummer als Ansprechpartner beim Kunden hinterlegen. Bewusst ohne
   // Wiederholung (apiRequestOnce), damit kein Kontakt doppelt angelegt wird.
-  ipcMain.handle('threecx:add-contact', async (_e, payload) => {
+  handleFromWindows('threecx:add-contact', popup, async (_e, callKey, payload) => {
     try {
-      const res = await apiRequestOnce('POST', '/caller-contact', null, Object.assign({}, payload || {}));
+      const call = openCalls.get(callKey);
+      const logged = call && (await call.logged);
+      const res = await apiRequestOnce('POST', '/caller-contact', null, Object.assign({}, payload || {}, { call_id: logged ? logged.callId : null }));
       if (res && res.saved) return { ok: true, match: res.match || null };
-      return { ok: false, error: (res && (res.error || res.message)) || 'Unbekannter Fehler' };
+      return { ok: false, error: 'Unbekannter Fehler' };
     } catch (err) {
       console.warn('[3cx] Ansprechpartner speichern fehlgeschlagen:', err.message);
-      return { ok: false, error: err.message };
+      // 400: fachliche Meldung des Plugins (z. B. „Bitte einen Kunden wählen.“)
+      return { ok: false, error: err.status === 400 ? err.message : describeApiError(err) };
     }
   });
 
-  ipcMain.handle('threecx:get-sentinel-url', () => {
-    return `http://${SENTINEL_HOST}${SENTINEL_PATH}?phoneNumber=%CallerNumber%&displayName=%CallerDisplayName%`;
+  // Einstellungsfenster: API-Key prüfen, bevor er gespeichert wird.
+  handleFromWindows('threecx:test-key', helpers.getSettingsWindows, async (_e, url, apiKey) => {
+    const base = normalizeUrl(url).replace(/\/+$/, '');
+    if (!base || !apiKey) return { ok: false, error: 'Bitte Server-URL und API-Key eintragen.' };
+    try {
+      await apiRequestOnce('GET', '/caller-lookup', { phone: '0' }, null, { base, apiKey: String(apiKey) });
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: describeApiError(err) };
+    }
   });
 
-  ipcMain.handle('threecx:get-status', () => getStatus());
-  ipcMain.handle('threecx:reconnect', () => { reconnect(); return getStatus(); });
-
-  // Für isolierte Tests aus den DevTools des 3CX-Tabs aufrufbar.
-  ipcMain.handle('threecx:simulate-call', (_e, phoneNumber, displayName) => {
-    handleIncomingCall(`http://${SENTINEL_HOST}${SENTINEL_PATH}?phoneNumber=${encodeURIComponent(phoneNumber || '')}&displayName=${encodeURIComponent(displayName || '')}`);
-    return true;
-  });
+  handleFromWindows('threecx:reconnect', shellWindow, () => { reconnect(); return getStatus(); });
 
   // Netzwerk-Wechsel der App selbst (Standby/WLAN) → sofort prüfen statt auf
   // das nächste Intervall zu warten.
@@ -1033,6 +1122,8 @@ module.exports = {
   focusPhone,
   getPhoneWebContents,
   onMainWindowClosed,
+  getDraftCount: () => draftCount,
+  showDrafts,
   // exportiert für evtl. direkte Nutzung/Tests
   _handleIncomingCall: handleIncomingCall,
 };

@@ -1,9 +1,15 @@
 (function () {
   const bodyEl = document.getElementById('body');
   const footerEl = document.getElementById('footer');
+  const tabsEl = document.getElementById('callTabs');
+  const announceEl = document.getElementById('announce');
+  const bannerEl = document.getElementById('answeredBanner');
   document.getElementById('btnClose').addEventListener('click', () => window.callerPopup.close());
 
-  let current = null;       // aktuelle Anrufdaten
+  // Jeder Anruf behält seine Eingaben; ein neuer Anruf ersetzt keine begonnene
+  // Notiz, sondern erscheint daneben als Reiter (Regeln in lib/call-queue.js).
+  const queue = window.CallQueue.create();
+  let current = null;       // gerade angezeigter Anruf aus der Liste
   let interacted = false;
   let contactCustomer = null; // gewählte Firma für „Als Ansprechpartner speichern“
   let searchTimer = null;
@@ -29,45 +35,199 @@
     window.addEventListener(ev, markInteracted, { passive: true });
   });
 
-  // Vom Hauptprozess gemeldete Annahme (3CX-Status) -> dauerhaft offen halten.
-  function showAnswered() {
-    interacted = true; // verhindert, dass irgendetwas das Popup noch ausblendet
-    const banner = document.getElementById('answeredBanner');
-    if (banner) banner.hidden = false;
+  // ── Entwurf je Anruf ──
+
+  const DRAFT_FIELDS = ['noteInput', 'nameInput', 'ctCustomerSearch', 'ctFirst', 'ctLast'];
+
+  // Eingaben der sichtbaren Maske am Anruf festhalten.
+  function storeDraft() {
+    if (!current) return;
+    const old = current.draft || { fields: {} };
+    const draft = Object.assign({}, old, { fields: Object.assign({}, old.fields), contactCustomer });
+    DRAFT_FIELDS.forEach((id) => {
+      const el = document.getElementById(id);
+      // Aus der Telefonanlage vorbelegte Namen sind keine Eingabe.
+      if (el) draft.fields[id] = el.value === el.defaultValue ? '' : el.value;
+    });
+    const project = document.getElementById('projSelect');
+    if (project) draft.project = project.value;
+    const position = document.getElementById('ctPosition');
+    if (position) draft.position = position.value;
+    const details = document.getElementById('addContact');
+    if (details) draft.contactOpen = details.open;
+    current.draft = draft;
   }
-  window.callerPopup.onAnswered(showAnswered);
+
+  function restoreDraft() {
+    const draft = current.draft;
+    if (!draft) return;
+    DRAFT_FIELDS.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el && draft.fields[id]) el.value = draft.fields[id];
+    });
+    const project = document.getElementById('projSelect');
+    if (project && draft.project != null) project.value = draft.project;
+    const position = document.getElementById('ctPosition');
+    if (position && draft.position) position.value = draft.position;
+    const details = document.getElementById('addContact');
+    if (details && draft.contactOpen) details.open = true;
+    contactCustomer = draft.contactCustomer || null;
+  }
+
+  // Maske neu aufbauen, ohne Eingaben, Cursor oder Fokus zu verlieren.
+  function refresh() {
+    const focused = document.activeElement;
+    const focusId = focused && focused.id;
+    const range = focused && focused.selectionStart != null ? [focused.selectionStart, focused.selectionEnd] : null;
+    storeDraft();
+    render();
+    const el = focusId && document.getElementById(focusId);
+    if (el && el !== document.activeElement) {
+      el.focus();
+      if (range && el.setSelectionRange) el.setSelectionRange(range[0], range[1]);
+    }
+  }
+
+  function show(call) {
+    storeDraft();
+    current = call;
+    render();
+  }
+
+  // ── Reiter bei mehreren Anrufen ──
+
+  function callLabel(call) {
+    const m = selectedMatch(call);
+    return (m && (m.firma || m.name)) || call.displayName || call.phoneNumber || 'Unbekannt';
+  }
+
+  function renderTabs() {
+    const calls = queue.list();
+    tabsEl.hidden = calls.length < 2;
+    tabsEl.innerHTML = tabsEl.hidden ? '' : calls.map((c) => {
+      const active = c === current;
+      const mark = !active && window.CallQueue.isDirty(c) ? ' (Notiz offen)' : '';
+      return '<button type="button" role="tab" class="call-tab" data-key="' + c.callKey + '" aria-selected="' + active + '" tabindex="' + (active ? 0 : -1) + '">' +
+        esc(callLabel(c)) + mark + '</button>';
+    }).join('');
+  }
+
+  tabsEl.addEventListener('click', (e) => {
+    const tab = e.target.closest('.call-tab');
+    if (tab) show(queue.select(Number(tab.dataset.key)));
+  });
+  tabsEl.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    const calls = queue.list();
+    const next = calls[(calls.indexOf(current) + (e.key === 'ArrowRight' ? 1 : -1) + calls.length) % calls.length];
+    e.preventDefault();
+    show(queue.select(next.callKey));
+    tabsEl.querySelector('[aria-selected="true"]').focus();
+  });
+
+  // ── Meldungen vom Hauptprozess ──
+
+  window.callerPopup.onCall((data) => {
+    storeDraft();
+    const switched = queue.add(data);
+    announceEl.textContent = 'Eingehender Anruf: ' + (data.displayName || data.phoneNumber || 'Unbekannt');
+    if (switched) {
+      interacted = false;
+      current = queue.active();
+      render();
+    } else {
+      renderTabs();
+      const status = document.getElementById('callStatus');
+      if (status) setStatus('Neuer Anruf: ' + callLabel(data) + ' – oben als Reiter. Ihre Eingaben bleiben erhalten.', '');
+    }
+    // Offene Notizen nicht mit dem unbeantworteten neuen Anruf ausblenden.
+    if (queue.hasKept()) window.callerPopup.keepOpen();
+  });
+
+  window.callerPopup.onUpdate((data) => {
+    const call = queue.patch(data.callKey, data);
+    if (!call) return;
+    if (call === current) refresh();
+    else renderTabs();
+    if (call.saveWhenReady && !call.loading) {
+      call.saveWhenReady = false;
+      if (call !== current) return;
+      if (call.ambiguous) setStatus('Bitte den Kontakt auswählen und dann speichern.', '');
+      else onSave();
+    }
+  });
+
+  // Vom Hauptprozess gemeldete Annahme (3CX-Status) -> dauerhaft offen halten.
+  window.callerPopup.onAnswered((callKey) => {
+    const call = queue.patch(callKey, { answered: true });
+    if (call && call === current) { interacted = true; bannerEl.hidden = false; }
+  });
+
+  window.callerPopup.onHidden(() => {
+    storeDraft();
+    window.callerPopup.reportDrafts(queue.close());
+    current = null;
+    bodyEl.innerHTML = '';
+    footerEl.innerHTML = '';
+    renderTabs();
+  });
+
+  window.callerPopup.onShowDrafts(() => {
+    const calls = queue.list();
+    if (!current && calls.length) show(queue.select(calls[calls.length - 1].callKey));
+  });
+
+  // Gespeicherten Anruf abschließen: nächsten offenen zeigen oder schließen.
+  function finishCall(call) {
+    if (call === current) storeDraft();
+    const wasCurrent = call === current;
+    const next = queue.remove(call.callKey);
+    if (!wasCurrent) { renderTabs(); return; }
+    current = null;
+    if (next) show(next);
+    else window.callerPopup.close();
+  }
 
   function setStatus(msg, kind) {
     const el = document.getElementById('callStatus');
     if (el) { el.textContent = msg || ''; el.className = 'status' + (kind ? ' ' + kind : ''); }
   }
 
-  // keepState: Neuaufbau innerhalb desselben Anrufs (z. B. nach dem Anlegen eines
-  // Ansprechpartners) – Interaktions-/Annahme-Status und Notiz bleiben erhalten.
-  function render(data, keepState) {
-    current = data || {};
+  // Zugeordneter Kontakt: von Hand gewählt oder der (eindeutige) erste Treffer.
+  function selectedMatch(call) {
+    const matches = (call.lookup && call.lookup.matches) || [];
+    if (call.matchId != null) return matches.find((x) => String(x.customer_id) === String(call.matchId)) || null;
+    return call.ambiguous ? null : (matches[0] || null);
+  }
+
+  function render() {
     contactCustomer = null;
-    const prevNoteEl = document.getElementById('noteInput');
-    const prevNote = keepState && prevNoteEl ? prevNoteEl.value : '';
-    if (!keepState) {
-      interacted = false;
-      const banner = document.getElementById('answeredBanner');
-      if (banner) banner.hidden = true;
-    }
+    bannerEl.hidden = !current.answered;
+    renderTabs();
     const phoneNumber = current.phoneNumber || '';
     const displayName = current.displayName || '';
-    const lookup = current.lookup || { found: false, matches: [] };
+    const lookup = current.lookup || { matches: [] };
     const matches = lookup.matches || [];
-    const m = lookup.found && matches[0] ? matches[0] : null;
+    const m = selectedMatch(current);
+    const undecided = !m && matches.length > 0;
 
     bodyEl.classList.toggle('unknown', !m);
 
     let html = '';
+    if (current.lookupError) html += '<div class="lookup-error" role="alert">' + esc(current.lookupError) + '</div>';
+    const picker = matches.length > 1
+      ? '<div class="field"><label for="matchSelect">' + (current.ambiguous ? 'Mehrere Kontakte passen zu dieser Nummer' : 'Weitere Kontakte mit ähnlicher Nummer') + '</label><select id="matchSelect">' +
+        (m ? '' : '<option value="">— bitte wählen —</option>') +
+        matches.map((x) => '<option value="' + esc(x.customer_id) + '"' + (x === m ? ' selected' : '') + '>' +
+          esc([x.firma, x.name !== x.firma ? x.name : '', x.contact_name !== x.name ? x.contact_name : ''].filter(Boolean).join(' · ') || ('Kunde #' + x.customer_id)) + '</option>').join('') +
+        '</select></div>'
+      : '';
     if (m) {
       html += '<div class="name">' + esc(m.name || displayName || 'Kontakt') + '</div>';
       if (m.firma) html += '<div class="firma">' + esc(m.firma) + '</div>';
       html += '<div class="meta">Nummer: <span class="num">' + esc(phoneNumber || m.phone || '') + '</span></div>';
       if (m.contact_name) html += '<span class="contact-tag">Ansprechpartner: ' + esc(m.contact_name) + '</span>';
+      html += picker;
 
       const projects = m.projects || [];
       if (projects.length) {
@@ -75,7 +235,7 @@
         // Standard "— kein Projekt —": Zuordnung erfolgt bewusst. Ohne Auswahl
         // erscheint der Anruf nur im globalen Aktivitäten-Panel; mit Auswahl
         // zusätzlich im Projekt-Feed.
-        html += '<div class="field"><label>Projekt (optional)</label><select id="projSelect">';
+        html += '<div class="field"><label for="projSelect">Projekt (optional)</label><select id="projSelect">';
         html += '<option value="">— kein Projekt —</option>';
         projects.forEach((p) => {
           const selected = (sel != null && String(sel) === String(p.id)) ? ' selected' : '';
@@ -83,14 +243,18 @@
         });
         html += '</select></div>';
       } else {
-        html += '<div class="field"><label>Projekt</label><div style="font-size:12px;color:#86868b;">Kein aktives Projekt – Anruf erscheint im Aktivitäten-Panel und kann dort später zugeordnet werden.</div></div>';
+        html += '<div class="field"><div class="caption">Projekt</div><div class="small">Kein aktives Projekt – Anruf erscheint im Aktivitäten-Panel und kann dort später zugeordnet werden.</div></div>';
       }
     } else {
       html += '<div class="name">' + esc(displayName || 'Unbekannter Anrufer') + '</div>';
-      html += '<div class="firma">Kein Kontakt gefunden</div>';
+      const hint = current.loading ? 'Kundendaten werden geladen…'
+        : current.lookupError ? 'Kundendaten nicht verfügbar'
+        : undecided ? 'Kontakt nicht eindeutig' : 'Kein Kontakt gefunden';
+      html += '<div class="firma">' + hint + '</div>';
       html += '<div class="meta">Nummer: <span class="num">' + esc(phoneNumber) + '</span></div>';
-      html += '<div class="field"><label>Name (optional)</label><input type="text" id="nameInput" placeholder="Name des Anrufers"></div>';
-      html += renderContactSection(displayName);
+      html += picker;
+      html += '<div class="field"><label for="nameInput">Name (optional)</label><input type="text" id="nameInput" placeholder="Name des Anrufers"></div>';
+      if (!current.loading && !undecided) html += renderContactSection(displayName);
     }
 
     // Letzter dokumentierter Anrufgrund – an der Nummer erkannt, daher auch bei
@@ -108,11 +272,13 @@
       html += '</div>';
     }
 
-    html += '<div class="field"><label>Anliegen / Notiz</label><textarea id="noteInput" placeholder="Was wollte der Anrufer?"></textarea></div>';
-    html += '<div class="status" id="callStatus"></div>';
+    html += '<div class="field"><label for="noteInput">Anliegen / Notiz</label><textarea id="noteInput" placeholder="Was wollte der Anrufer?"></textarea></div>';
+    html += '<div class="status" id="callStatus" role="status"></div>';
     bodyEl.innerHTML = html;
-    if (prevNote) document.getElementById('noteInput').value = prevNote;
     if (!m) bindContactSection();
+    restoreDraft();
+    const matchSelect = document.getElementById('matchSelect');
+    if (matchSelect) matchSelect.addEventListener('change', () => { current.matchId = matchSelect.value || null; refresh(); });
 
     // Footer
     if (m) {
@@ -126,7 +292,8 @@
         '<button class="btn btn-secondary" id="btnCreate">Kunde anlegen</button>' +
         '<button class="btn btn-primary" id="btnSave">Speichern</button>';
       const cr = document.getElementById('btnCreate');
-      if (cr) cr.addEventListener('click', () => { if (current.createCustomerUrl) window.callerPopup.openUrl(current.createCustomerUrl); });
+      const createUrl = current.createCustomerUrl;
+      if (cr) cr.addEventListener('click', () => { if (createUrl) window.callerPopup.openUrl(createUrl); });
     }
 
     // Interaktion erkennen (Auto-Hide abbrechen)
@@ -136,7 +303,7 @@
     });
 
     const saveBtn = document.getElementById('btnSave');
-    if (saveBtn) saveBtn.addEventListener('click', () => onSave(m));
+    if (saveBtn) saveBtn.addEventListener('click', onSave);
   }
 
   // ── Unbekannter Anrufer: Nummer als Ansprechpartner bei einer Firma hinterlegen ──
@@ -158,14 +325,14 @@
     const n = splitName(nameFromDisplay(displayName));
     let html = '<details class="add-contact" id="addContact">';
     html += '<summary>Als Ansprechpartner bei einer Firma speichern</summary>';
-    html += '<div class="field"><label>Firma / Kunde</label>';
-    html += '<input type="text" id="ctCustomerSearch" placeholder="Firma suchen…" autocomplete="off">';
-    html += '<div class="search-results" id="ctCustomerResults" hidden></div></div>';
+    html += '<div class="field"><label for="ctCustomerSearch">Firma / Kunde</label>';
+    html += '<input type="text" id="ctCustomerSearch" placeholder="Firma suchen…" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ctCustomerResults">';
+    html += '<div class="search-results" id="ctCustomerResults" role="listbox" aria-label="Gefundene Firmen" hidden></div></div>';
     html += '<div class="field-row">';
-    html += '<div class="field"><label>Vorname</label><input type="text" id="ctFirst" value="' + esc(n.first) + '"></div>';
-    html += '<div class="field"><label>Nachname</label><input type="text" id="ctLast" value="' + esc(n.last) + '"></div>';
+    html += '<div class="field"><label for="ctFirst">Vorname</label><input type="text" id="ctFirst" value="' + esc(n.first) + '"></div>';
+    html += '<div class="field"><label for="ctLast">Nachname</label><input type="text" id="ctLast" value="' + esc(n.last) + '"></div>';
     html += '</div>';
-    html += '<div class="field"><label>Position</label><select id="ctPosition">';
+    html += '<div class="field"><label for="ctPosition">Position</label><select id="ctPosition">';
     html += '<option value="mitarbeiter">Mitarbeiter</option><option value="gf">Geschäftsführung</option></select></div>';
     html += '<button type="button" class="btn btn-primary btn-inline" id="btnAddContact">Ansprechpartner speichern</button>';
     html += '</details>';
@@ -191,50 +358,94 @@
         first.value = n.first;
         last.value = n.last;
       }
-      search.focus();
+      if (!contactCustomer) search.focus();
+    });
+
+    let options = [];
+    let highlighted = -1;
+
+    function closeResults() {
+      clearTimeout(searchTimer);
+      searchSeq++; // noch laufende Suche verwerfen
+      results.hidden = true;
+      results.innerHTML = '';
+      options = [];
+      highlighted = -1;
+      search.setAttribute('aria-expanded', 'false');
+      search.removeAttribute('aria-activedescendant');
+    }
+
+    function highlight(index) {
+      highlighted = index;
+      options.forEach((el, i) => el.setAttribute('aria-selected', String(i === index)));
+      if (options[index]) {
+        search.setAttribute('aria-activedescendant', options[index].id);
+        options[index].scrollIntoView({ block: 'nearest' });
+      }
+    }
+
+    function choose(item) {
+      contactCustomer = { id: parseInt(item.getAttribute('data-id'), 10), name: item.getAttribute('data-label') || '' };
+      search.value = contactCustomer.name;
+      closeResults();
+    }
+
+    search.addEventListener('keydown', (e) => {
+      if (results.hidden) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation(); // Esc schließt erst die Liste, dann das Popup
+        closeResults();
+      } else if (options.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+        e.preventDefault();
+        const step = e.key === 'ArrowDown' ? 1 : -1;
+        highlight(highlighted < 0 ? (step > 0 ? 0 : options.length - 1) : (highlighted + step + options.length) % options.length);
+      } else if (e.key === 'Enter' && options[highlighted]) {
+        e.preventDefault();
+        choose(options[highlighted]);
+      }
     });
 
     search.addEventListener('input', () => {
       contactCustomer = null;
       const term = search.value.trim();
       clearTimeout(searchTimer);
-      if (term.length < 2) { results.hidden = true; results.innerHTML = ''; return; }
+      if (term.length < 2) { closeResults(); return; }
       searchTimer = setTimeout(async () => {
         const seq = ++searchSeq;
         const res = await window.callerPopup.searchCustomers(term);
         if (seq !== searchSeq) return;
         const list = (res && res.customers) || [];
         if (!res || !res.ok) {
-          results.innerHTML = '<div class="search-none">Suche fehlgeschlagen.</div>';
+          results.innerHTML = '<div class="search-none" role="alert">Suche fehlgeschlagen. ' + esc((res && res.error) || '') + '</div>';
         } else if (!list.length) {
-          results.innerHTML = '<div class="search-none">Keine Treffer</div>';
+          results.innerHTML = '<div class="search-none" role="alert">Keine Treffer</div>';
         } else {
-          results.innerHTML = list.map((c) =>
-            '<div class="search-result" data-id="' + esc(c.id) + '" data-label="' + esc(c.name || c.firma || ('Kunde #' + c.id)) + '">' +
+          results.innerHTML = list.map((c, i) =>
+            '<div class="search-result" role="option" id="ctOption' + i + '" aria-selected="false" data-id="' + esc(c.id) + '" data-label="' + esc(c.name || c.firma || ('Kunde #' + c.id)) + '">' +
             esc(c.name || c.firma || ('Kunde #' + c.id)) + '</div>').join('');
         }
+        options = Array.from(results.querySelectorAll('.search-result'));
+        highlighted = -1;
         results.hidden = false;
+        search.setAttribute('aria-expanded', 'true');
+        search.removeAttribute('aria-activedescendant');
       }, 250);
     });
 
     results.addEventListener('click', (e) => {
       const item = e.target.closest('.search-result');
-      if (!item) return;
-      contactCustomer = { id: parseInt(item.getAttribute('data-id'), 10), name: item.getAttribute('data-label') || '' };
-      search.value = contactCustomer.name;
-      results.hidden = true;
-      results.innerHTML = '';
+      if (item) choose(item);
     });
 
     if (addBtn) addBtn.addEventListener('click', async () => {
       markInteracted();
       addBtn.disabled = true;
+      const call = current;
       const match = await addContact();
       addBtn.disabled = false;
-      if (!match) return;
-      // Popup auf den nun bekannten Anrufer umschalten (Projektauswahl etc.).
-      const lookup = Object.assign({}, current.lookup || {}, { found: true, matches: [match] });
-      render(Object.assign({}, current, { lookup }), true);
+      if (!match || call !== current) return;
+      refresh();
       setStatus('Ansprechpartner gespeichert ✓', 'ok');
     });
   }
@@ -244,7 +455,8 @@
     return ids.some((id) => { const el = document.getElementById(id); return el && el.value.trim(); });
   }
 
-  // Legt den Ansprechpartner an. Liefert den Treffer (Format wie caller-lookup) oder null.
+  // Legt den Ansprechpartner an und schaltet den Anruf auf den nun bekannten
+  // Kontakt um (Projektauswahl etc.). Liefert den Treffer (Format wie caller-lookup) oder null.
   async function addContact() {
     if (!contactCustomer) {
       setStatus('Bitte eine Firma aus der Suche wählen.', 'err');
@@ -258,64 +470,80 @@
       return null;
     }
     setStatus('Speichere Ansprechpartner…', '');
-    const res = await window.callerPopup.addContact({
-      call_id: current.callId || null,
+    const call = current;
+    const res = await window.callerPopup.addContact(call.callKey, {
       customer_id: contactCustomer.id,
-      phone: current.phoneNumber || '',
+      phone: call.phoneNumber || '',
       first_name: first.trim(),
       last_name: last.trim(),
       position: position,
     });
     if (!res || !res.ok || !res.match) {
-      setStatus('Ansprechpartner konnte nicht gespeichert werden.' + (res && res.error ? ' (' + res.error + ')' : ''), 'err');
+      if (call === current) setStatus('Ansprechpartner konnte nicht gespeichert werden.' + (res && res.error ? ' (' + res.error + ')' : ''), 'err');
       return null;
     }
+    call.lookup = Object.assign({}, call.lookup || {}, { found: true, matches: [res.match] });
+    call.lookupError = '';
+    call.ambiguous = false;
+    call.matchId = null;
+    if (call === current) storeDraft();
+    ['ctCustomerSearch', 'ctFirst', 'ctLast'].forEach((id) => { if (call.draft) call.draft.fields[id] = ''; });
     return res.match;
   }
 
-  async function onSave(m) {
+  async function onSave() {
     markInteracted();
-    if (!current || !current.callId) {
-      setStatus('Kein Anruf-Datensatz vorhanden.', 'err');
+    const call = current;
+    if (call.loading) {
+      call.saveWhenReady = true; // geht weiter, sobald die Kundendaten da sind
+      setStatus('Kundendaten werden noch geladen – wird danach gespeichert…', '');
       return;
     }
     // Ausgefüllter, aber noch nicht gespeicherter Ansprechpartner: zuerst anlegen,
     // damit die Eingaben nicht verloren gehen.
-    if (!m) {
-      const details = document.getElementById('addContact');
-      if (details && details.open && contactFormFilled()) {
-        const match = await addContact();
-        if (!match) return;
-        m = match;
-      }
+    const details = document.getElementById('addContact');
+    if (details && details.open && contactFormFilled()) {
+      if (!(await addContact()) || call !== current) return;
+      refresh();
     }
-    const noteEl = document.getElementById('noteInput');
-    const note = noteEl ? noteEl.value.trim() : '';
+    storeDraft();
+    const m = selectedMatch(call);
+    const fields = call.draft.fields;
 
-    const payload = { call_id: current.callId, note: note };
+    // Leere Felder nicht mitsenden: Derselbe Anruf klingelt an mehreren Plätzen,
+    // ein leeres Feld würde sonst die Notiz des Kollegen löschen.
+    const payload = {};
+    if ((fields.noteInput || '').trim()) payload.note = fields.noteInput.trim();
     if (m) {
       payload.matched_user_id = m.customer_id;
-      const ps = document.getElementById('projSelect');
-      if (ps && ps.value) payload.matched_project_id = parseInt(ps.value, 10);
-    } else {
-      const ni = document.getElementById('nameInput');
-      payload.manual_name = ni ? ni.value.trim() : '';
+      if (call.draft.project) payload.matched_project_id = parseInt(call.draft.project, 10);
+    } else if ((fields.nameInput || '').trim()) {
+      payload.manual_name = fields.nameInput.trim();
     }
 
     const btn = document.getElementById('btnSave');
-    if (btn) { btn.disabled = true; btn.textContent = 'Speichere…'; }
+    btn.disabled = true;
+    btn.textContent = 'Speichere…';
     setStatus('', '');
 
-    const res = await window.callerPopup.saveNote(payload);
+    const res = await window.callerPopup.saveNote(call.callKey, payload);
     if (res && res.ok) {
-      setStatus('Gespeichert ✓', 'ok');
-      if (btn) btn.textContent = 'Gespeichert';
-      setTimeout(() => window.callerPopup.close(), 1200);
-    } else {
+      call.saved = true;
+      if (call === current) {
+        setStatus('Gespeichert ✓', 'ok');
+        document.getElementById('btnSave').textContent = 'Gespeichert';
+      }
+      setTimeout(() => finishCall(call), 1200);
+    } else if (call === current) {
       setStatus('Speichern fehlgeschlagen.' + (res && res.error ? ' (' + res.error + ')' : ''), 'err');
-      if (btn) { btn.disabled = false; btn.textContent = 'Speichern'; }
+      const again = document.getElementById('btnSave');
+      again.disabled = false;
+      again.textContent = 'Speichern';
     }
   }
 
-  window.callerPopup.onData(render);
+  // Esc schließt das Popup; begonnene Notizen bleiben erhalten.
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !e.defaultPrevented) window.callerPopup.close();
+  });
 })();

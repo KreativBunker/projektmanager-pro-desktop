@@ -8,8 +8,8 @@ Laden Sie die passende Version für Ihr Betriebssystem herunter:
 
 | Betriebssystem | Datei | Hinweis |
 |---|---|---|
-| **Windows** | `.exe` Installer | Windows 10 oder neuer |
-| **macOS** | `.dmg` Disk Image | macOS 11 oder neuer (Intel + Apple Silicon) |
+| **Windows** | `.exe` Installer | Windows 10 oder neuer (64-Bit) |
+| **macOS** | `.dmg` Disk Image | macOS 13 oder neuer (Intel + Apple Silicon) |
 | **Linux** | `.AppImage` / `.deb` | Ubuntu 20.04 oder neuer |
 
 **[Zum Download (Releases)](../../releases/latest)**
