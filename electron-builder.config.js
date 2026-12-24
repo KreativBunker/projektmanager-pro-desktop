@@ -52,6 +52,12 @@ module.exports = {
   "files": [
     "main.js",
     "preload.js",
+    "settings-preload.js",
+    "site-view.js",
+    "downloads.js",
+    "external.js",
+    "ipc-guard.js",
+    "lib/**/*",
     "shell.html",
     "shell.js",
     "shell-preload.js",
@@ -78,9 +84,9 @@ module.exports = {
     "target": [
       {
         "target": "nsis",
+        // 32-Bit-Windows wird von Electron seit Version 44 nicht mehr unterstützt.
         "arch": [
-          "x64",
-          "ia32"
+          "x64"
         ]
       },
       {
@@ -139,6 +145,8 @@ module.exports = {
     "category": "public.app-category.business",
     "icon": "build/icon.png",
     "darkModeSupport": true,
+    // Untergrenze von Electron 44+; für den Updater siehe Workflow (latest-mac.yml).
+    "minimumSystemVersion": "13.0",
     "gatekeeperAssess": false,
     "forceCodeSigning": false,
     "entitlements": "build/entitlements.mac.plist",

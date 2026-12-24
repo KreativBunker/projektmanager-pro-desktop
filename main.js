@@ -1,20 +1,24 @@
-const { app, BrowserWindow, WebContentsView, Menu, shell, dialog, ipcMain, Notification, Tray, nativeImage, session } = require('electron');
+const { app, BrowserWindow, Menu, shell, dialog, ipcMain, Notification, Tray, nativeImage, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { net } = require('electron');
 const store = require('./store');
 const credentialsModule = require('./credentials');
 const threecx = require('./threecx');
-
-// Persistent session partition – keeps cookies (and thus WordPress login) across app restarts
-const PERSIST_PARTITION = 'persist:pmp';
+const siteView = require('./site-view');
+const { downloadDir } = require('./downloads');
+const { openExternal } = require('./external');
+const { isFromSite, handleFromSite, handleFromWindows, lockLocalWindow } = require('./ipc-guard');
+const { normalizeUrl, isSiteUrl, isValidSiteUrl } = require('./lib/urls');
+const { resolveFolder, resolveRelativeFolder } = require('./lib/project-paths');
+const { visibleBounds } = require('./lib/window-bounds');
+const { pickSettings } = require('./lib/settings');
+const { judgeResponse, probeUrls } = require('./lib/connection');
 
 let mainWindow = null;   // Hauptfenster (Tab-Leiste, shell.html)
-let siteView = null;     // eingebettete ProjektManager-Ansicht (WordPress)
 let setupWindow = null;
 let configWindow = null;
 let tray = null;
-let lastAutoLoginAt = 0;
 let activeTab = 'site';  // 'site' | 'phone'
 let isQuitting = false;
 
@@ -52,11 +56,7 @@ if (!gotSingleLock) {
   app.quit();
 } else {
   app.on('second-instance', (_event, argv) => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.show();
-      mainWindow.focus();
-    }
+    showApp();
     const url = argv.find((a) => typeof a === 'string' && a.startsWith(PMP_PROTOCOL + '://'));
     if (url) handlePmpUrl(url);
   });
@@ -69,39 +69,67 @@ app.on('open-url', (event, url) => {
 });
 
 function handlePmpUrl(rawUrl) {
-  try {
-    const url = new URL(rawUrl);
-    if (url.protocol !== PMP_PROTOCOL + ':') return;
-    const action = url.hostname || url.pathname.replace(/^\/+/, '').split('/')[0] || '';
-    if (action === 'open-nas') {
-      const relative = url.searchParams.get('path') || '';
-      if (!relative) return;
-      const synologyDrivePath = store.get('synologyDrivePath');
-      if (!synologyDrivePath) {
-        console.warn('[pmp://] Synology Drive Pfad nicht konfiguriert.');
-        return;
-      }
-      const fullPath = path.join(synologyDrivePath, relative);
-      if (fs.existsSync(fullPath)) {
-        shell.openPath(fullPath);
-      } else {
-        console.warn('[pmp://] Ordner nicht gefunden:', fullPath);
-      }
-    }
-  } catch (err) {
-    console.warn('[pmp://] Fehlerhafte URL:', rawUrl, err);
+  if (!app.isReady()) { // macOS meldet Links schon vor dem Start
+    app.whenReady().then(() => handlePmpUrl(rawUrl));
+    return;
   }
+  let url;
+  try { url = new URL(rawUrl); } catch (_) { return; }
+  if (url.protocol !== PMP_PROTOCOL + ':') return;
+  const action = url.hostname || url.pathname.replace(/^\/+/, '').split('/')[0] || '';
+  const relative = url.searchParams.get('path') || '';
+  if (action !== 'open-nas' || !relative) return;
+  // Der Link kann von jeder Webseite stammen: nur Ordner unterhalb des
+  // Synology-Drive-Ordners, alles andere mit Meldung ablehnen.
+  openProjectFolder(resolveRelativeFolder(store.get('synologyDrivePath'), relative)).then((error) => {
+    if (error) showFolderError(error);
+  });
+}
+
+// ── Projektordner (Synology Drive) ────────────────────────────
+
+let folderDialogOpen = false;
+
+// Ergebnis der Pfadprüfung öffnen. Liefert '' oder den Fehlertext.
+async function openProjectFolder(result) {
+  if (result.ok) return shell.openPath(result.path);
+  console.warn('[ordner] Nicht geöffnet:', result.code);
+  if (result.code === 'no-base') askForProjectFolder();
+  return result.message;
+}
+
+function showFolderError(message) {
+  if (folderDialogOpen) return;
+  folderDialogOpen = true;
+  showMessage({ type: 'warning', title: 'Ordner öffnen', message: 'Der Ordner konnte nicht geöffnet werden.', detail: message })
+    .finally(() => { folderDialogOpen = false; });
+}
+
+function askForProjectFolder() {
+  if (folderDialogOpen) return;
+  folderDialogOpen = true;
+  showMessage({
+    type: 'info',
+    title: 'Ordner öffnen',
+    message: 'Es ist noch kein Synology-Drive-Ordner eingestellt.',
+    detail: 'Wählen Sie in den Einstellungen den Ordner auf diesem Computer, in dem die Projektordner liegen.',
+    buttons: ['Einstellungen öffnen', 'Abbrechen'],
+    defaultId: 0,
+    cancelId: 1
+  }).then(({ response }) => { if (response === 0) openConfigWindow(); })
+    .finally(() => { folderDialogOpen = false; });
+}
+
+function showMessage(options) {
+  const win = [mainWindow, setupWindow].find((w) => w && !w.isDestroyed() && w.isVisible());
+  return win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options);
 }
 
 app.whenReady().then(() => {
+  if (!gotSingleLock) return;
   setupAutoStart();
-
-  const config = store.load();
-  if (!config.setupCompleted || !config.siteUrl) {
-    openSetupWizard();
-  } else {
-    createMainWindow();
-  }
+  showApp();
+  reportConfigProblem();
 
   checkForUpdates();
 
@@ -114,21 +142,35 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
-app.on('activate', () => {
+app.on('activate', () => showApp());
+
+// Fenster zeigen und bei Bedarf neu anlegen – unabhängig davon, ob im
+// Hintergrund noch Hilfsfenster (z. B. Anrufer-Popup) offen sind.
+function showApp() {
+  if (!app.isReady()) return;
   if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.show();
     mainWindow.focus();
     return;
   }
-  if (BrowserWindow.getAllWindows().length === 0) {
-    const config = store.load();
-    if (!config.setupCompleted || !config.siteUrl) {
-      openSetupWizard();
-    } else {
-      createMainWindow();
-    }
-  }
-});
+  const config = store.load();
+  if (!config.setupCompleted || !config.siteUrl) openSetupWizard();
+  else createMainWindow();
+}
+
+function reportConfigProblem() {
+  const problem = store.takeProblem();
+  if (!problem) return;
+  showMessage({
+    type: 'warning',
+    title: 'Einstellungen',
+    message: 'Die Einstellungsdatei war beschädigt.',
+    detail: problem === 'restored'
+      ? 'Die letzte gesicherte Fassung wurde wiederhergestellt. Bitte prüfen Sie kurz die Einstellungen.'
+      : 'Es war keine Sicherung vorhanden. Bitte richten Sie die App neu ein.'
+  });
+}
 
 // ── Setup Wizard ──────────────────────────────────────────────
 
@@ -147,12 +189,13 @@ function openSetupWizard() {
     icon: getIconPath(),
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
+      preload: path.join(__dirname, 'settings-preload.js'),
       contextIsolation: true,
       nodeIntegration: false
     },
     show: false
   });
+  lockLocalWindow(setupWindow);
 
   setupWindow.once('ready-to-show', () => setupWindow.show());
   setupWindow.loadFile(path.join(__dirname, 'setup.html'));
@@ -177,50 +220,51 @@ function createMainWindow() {
     return;
   }
 
-  const bounds = store.get('windowBounds') || { width: 1280, height: 800 };
-  const siteUrl = store.get('siteUrl');
+  const bounds = visibleBounds(store.get('windowBounds'), screen.getAllDisplays().map((d) => d.workArea));
 
   // Das Hauptfenster selbst zeigt nur die Tab-Leiste (shell.html). Die Inhalte
   // (ProjektManager-Website und 3CX-Web-Client) sind eingebettete Ansichten,
   // die darunter angeordnet und per Tab umgeschaltet werden.
   mainWindow = new BrowserWindow({
-    width: bounds.width,
-    height: bounds.height,
-    x: bounds.x,
-    y: bounds.y,
+    ...bounds,
     title: 'ProjektManager Pro',
     icon: getIconPath(),
     backgroundColor: '#1e1e1e',
     webPreferences: {
       preload: path.join(__dirname, 'shell-preload.js'),
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      // Die Tab-Leiste spielt den Benachrichtigungston ab (ohne Klick davor).
+      autoplayPolicy: 'no-user-gesture-required'
     },
     show: false
   });
+  lockLocalWindow(mainWindow);
 
   mainWindow.once('ready-to-show', () => mainWindow.show());
   mainWindow.loadFile(path.join(__dirname, 'shell.html'));
 
-  siteView = new WebContentsView({
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      spellcheck: true,
-      partition: PERSIST_PARTITION
-    }
+  siteView.init({
+    getMainWindow: () => mainWindow,
+    getIconPath,
+    onPmpUrl: handlePmpUrl,
+    onTitle: (title) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setTitle(title || 'ProjektManager Pro'); },
+    onStateChange: () => { layoutViews(); sendShellState(); },
   });
-  mainWindow.contentView.addChildView(siteView);
-  siteView.webContents.on('page-title-updated', (_e, title) => {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setTitle(title || 'ProjektManager Pro');
-  });
+  siteView.create(mainWindow);
 
-  // Save window bounds on resize/move
-  const saveBounds = () => {
-    if (mainWindow && !mainWindow.isMinimized() && !mainWindow.isMaximized()) {
+  // Fensterposition erst speichern, wenn das Verschieben/Ziehen vorbei ist.
+  let boundsTimer = null;
+  const storeBounds = () => {
+    clearTimeout(boundsTimer);
+    boundsTimer = null;
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isMinimized() && !mainWindow.isMaximized() && !mainWindow.isFullScreen()) {
       store.set('windowBounds', mainWindow.getBounds());
     }
+  };
+  const saveBounds = () => {
+    clearTimeout(boundsTimer);
+    boundsTimer = setTimeout(storeBounds, 500);
   };
   mainWindow.on('resize', () => { saveBounds(); layoutViews(); });
   mainWindow.on('move', saveBounds);
@@ -233,6 +277,7 @@ function createMainWindow() {
   // damit der Web-Client (und damit die Anruferkennung) im Hintergrund
   // weiterläuft. Beenden über Menü/Tray. Ohne 3CX bleibt das alte Verhalten.
   mainWindow.on('close', (e) => {
+    if (boundsTimer) storeBounds();
     if (!isQuitting && threecx.isEnabled()) {
       e.preventDefault();
       mainWindow.hide();
@@ -240,13 +285,10 @@ function createMainWindow() {
   });
   mainWindow.on('closed', () => {
     mainWindow = null;
-    siteView = null;
+    siteView.onMainWindowClosed();
     threecx.onMainWindowClosed();
   });
 
-  if (siteUrl) {
-    loadSite(siteUrl);
-  }
   buildMenu();
   createTray();
 
@@ -258,6 +300,8 @@ function createMainWindow() {
     getMainWindow: () => mainWindow,
     onStatusChange: onPhoneStatusChange,
     notify: showSystemNotification,
+    onDraftsChange: updateTrayMenu,
+    getSettingsWindows: settingsWindows,
   });
 
   if (activeTab === 'phone' && !threecx.isEnabled()) activeTab = 'site';
@@ -279,10 +323,13 @@ function layoutViews() {
   const top = isTabBarVisible() ? TAB_BAR_HEIGHT : 0;
   const area = { x: 0, y: top, width: Math.max(0, width), height: Math.max(0, height - top) };
 
-  if (siteView) {
+  const view = siteView.getView();
+  if (view) {
     try {
-      siteView.setBounds(area);
-      siteView.setVisible(activeTab === 'site');
+      view.setBounds(area);
+      // Bei Ladefehlern bleibt die Ansicht verborgen; darunter zeigt die
+      // Tab-Leiste (shell.html) den Hinweis mit „Erneut versuchen“.
+      view.setVisible(activeTab === 'site' && !siteView.getState().failed);
     } catch (_) {}
   }
   threecx.layoutPhoneView(area, activeTab === 'phone', PHONE_BANNER_HEIGHT);
@@ -296,7 +343,7 @@ function selectTab(tab) {
   sendShellState();
   // Fokus in die aktive Ansicht, damit Tastatur/Menürollen (Kopieren, Neu
   // laden, Zoom) dort wirken.
-  if (tab === 'site' && siteView) { try { siteView.webContents.focus(); } catch (_) {} }
+  if (tab === 'site' && siteView.getWebContents() && !siteView.getState().failed) siteView.getWebContents().focus();
   if (tab === 'phone') threecx.focusPhone();
   updateTrayMenu();
 }
@@ -315,6 +362,7 @@ function getShellState() {
     activeTab,
     tabBarVisible: isTabBarVisible(),
     status: threecx.getStatus(),
+    site: siteView.getState(),
   };
 }
 
@@ -334,7 +382,13 @@ function activeWebContents() {
     const wc = threecx.getPhoneWebContents();
     if (wc) return wc;
   }
-  return siteView ? siteView.webContents : null;
+  return siteView.getWebContents();
+}
+
+function reloadActive(ignoreCache) {
+  if (activeTab === 'site' && siteView.getState().failed) return siteView.retry();
+  const wc = activeWebContents();
+  if (wc) ignoreCache ? wc.reloadIgnoringCache() : wc.reload();
 }
 
 // Navigiert die ProjektManager-Ansicht zur übergebenen URL (z. B. Kunde/Projekt
@@ -343,172 +397,13 @@ function openInMainWindow(url) {
   if (!mainWindow || mainWindow.isDestroyed()) {
     createMainWindow();
   }
-  if (!mainWindow || !siteView) return;
-  try {
-    siteView.webContents.loadURL(url);
-  } catch (_) {}
+  if (!mainWindow) return;
+  if (!isSiteUrl(url, store.get('siteUrl'))) { openExternal(url); return; }
+  siteView.loadUrl(url);
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
   selectTab('site');
-}
-
-// ── Load Site ─────────────────────────────────────────────────
-
-function loadSite(url) {
-  if (!mainWindow || !siteView) return;
-  const wc = siteView.webContents;
-
-  let normalizedUrl = url;
-  if (!normalizedUrl.startsWith('http://') && !normalizedUrl.startsWith('https://')) {
-    normalizedUrl = 'https://' + normalizedUrl;
-  }
-
-  // Identify as PM-Pro desktop client so the WordPress plugin can apply
-  // desktop-specific behaviour (e.g. long-lived auth cookies).
-  try {
-    const baseUa = wc.getUserAgent();
-    if (baseUa.indexOf('PMPDesktop/') === -1) {
-      wc.setUserAgent(`${baseUa} PMPDesktop/${app.getVersion()}`);
-    }
-  } catch (_) {}
-
-  wc.loadURL(normalizedUrl);
-
-  // Auto-login / credential capture on the WordPress login page.
-  wc.removeAllListeners('did-finish-load');
-  wc.on('did-finish-load', () => handleLoginPage(normalizedUrl));
-
-  // Handle file downloads – save locally and open
-  const ses = wc.session;
-  ses.removeAllListeners('will-download');
-  ses.on('will-download', (_event, item) => {
-    const downloadPath = store.get('downloadPath') || app.getPath('downloads');
-    const filePath = path.join(downloadPath, item.getFilename());
-
-    item.setSavePath(filePath);
-
-    item.once('done', (_e, state) => {
-      if (state === 'completed') {
-        if (store.get('openFilesLocally')) {
-          shell.openPath(filePath);
-        }
-        if (Notification.isSupported()) {
-          const n = new Notification({
-            title: 'Download abgeschlossen',
-            body: item.getFilename(),
-            icon: getIconPath()
-          });
-          n.on('click', () => shell.showItemInFolder(filePath));
-          n.show();
-        }
-      }
-    });
-  });
-
-  // Open external links in system browser
-  wc.setWindowOpenHandler(({ url: linkUrl }) => {
-    try {
-      const siteOrigin = new URL(normalizedUrl).origin;
-      if (linkUrl.startsWith(siteOrigin)) {
-        return { action: 'allow' };
-      }
-    } catch (_) {}
-    shell.openExternal(linkUrl);
-    return { action: 'deny' };
-  });
-
-  // Handle navigation to external sites
-  wc.removeAllListeners('will-navigate');
-  wc.on('will-navigate', (event, navUrl) => {
-    try {
-      const siteOrigin = new URL(normalizedUrl).origin;
-      if (!navUrl.startsWith(siteOrigin)) {
-        event.preventDefault();
-        shell.openExternal(navUrl);
-      }
-    } catch (_) {}
-  });
-}
-
-// ── Auto-Login ────────────────────────────────────────────────
-
-async function handleLoginPage(siteBaseUrl) {
-  if (!mainWindow || mainWindow.isDestroyed() || !siteView) return;
-  const wc = siteView.webContents;
-
-  const currentUrl = wc.getURL();
-  let current, siteOrigin;
-  try {
-    current = new URL(currentUrl);
-    siteOrigin = new URL(siteBaseUrl).origin;
-  } catch (_) {
-    return;
-  }
-
-  // Only act on the configured site — never inject credentials elsewhere.
-  if (current.origin !== siteOrigin) return;
-
-  const pathname = current.pathname || '';
-  const isLoginPage =
-    pathname.includes('wp-login.php') ||
-    pathname.endsWith('/login/') ||
-    pathname.endsWith('/login') ||
-    pathname.endsWith('/anmelden/') ||
-    pathname.endsWith('/anmelden');
-
-  if (!isLoginPage) return;
-  if (!store.get('autoLoginEnabled')) return;
-
-  // 1) Install a submit-listener so future manual logins get captured.
-  const captureScript = `
-    (function(){
-      if (window.__pmpCaptureInstalled) return;
-      window.__pmpCaptureInstalled = true;
-      var form = document.getElementById('loginform') || document.querySelector('form[name="loginform"]');
-      if (!form) return;
-      form.addEventListener('submit', function(){
-        try {
-          var u = document.getElementById('user_login');
-          var p = document.getElementById('user_pass');
-          if (u && p && u.value && p.value && window.pmpDesktop && window.pmpDesktop.credentials) {
-            window.pmpDesktop.credentials.save({ username: u.value, password: p.value });
-          }
-        } catch(_){}
-      });
-    })();
-  `;
-  try { await wc.executeJavaScript(captureScript, true); } catch (_) {}
-
-  // 2) Try auto-login if credentials are stored and we didn't just try.
-  const now = Date.now();
-  if (now - lastAutoLoginAt < 10000) {
-    // We auto-submitted recently and ended up back on the login page → wrong credentials.
-    credentialsModule.clearCredentials();
-    lastAutoLoginAt = 0;
-    return;
-  }
-
-  const creds = credentialsModule.getCredentials();
-  if (!creds) return;
-
-  lastAutoLoginAt = now;
-  const safeUser = JSON.stringify(creds.username);
-  const safePass = JSON.stringify(creds.password);
-  const fillScript = `
-    (function(){
-      var u = document.getElementById('user_login');
-      var p = document.getElementById('user_pass');
-      var r = document.getElementById('rememberme');
-      var form = document.getElementById('loginform') || document.querySelector('form[name="loginform"]');
-      if (!u || !p || !form) return;
-      u.value = ${safeUser};
-      p.value = ${safePass};
-      if (r) r.checked = true;
-      form.submit();
-    })();
-  `;
-  try { await wc.executeJavaScript(fillScript, true); } catch (_) {}
 }
 
 // ── Config Window ─────────────────────────────────────────────
@@ -528,11 +423,12 @@ function openConfigWindow() {
     parent: mainWindow,
     modal: !!mainWindow,
     webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
+      preload: path.join(__dirname, 'settings-preload.js'),
       contextIsolation: true,
       nodeIntegration: false
     }
   });
+  lockLocalWindow(configWindow);
 
   configWindow.loadFile(path.join(__dirname, 'config.html'));
   configWindow.setMenuBarVisibility(false);
@@ -554,13 +450,7 @@ function createTray() {
     const icon = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 });
     tray = new Tray(icon);
     tray.setToolTip('ProjektManager Pro');
-    tray.on('click', () => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.isVisible() ? mainWindow.focus() : mainWindow.show();
-      } else {
-        createMainWindow();
-      }
-    });
+    tray.on('click', () => showApp());
     updateTrayMenu();
   } catch (_) {
     // Tray creation can fail on some Linux DEs
@@ -585,6 +475,8 @@ function updateTrayMenu() {
     items.push({ type: 'separator' });
     items.push({ label: 'Telefon (3CX) anzeigen', click: () => showPhoneTab() });
     items.push({ label: `Telefonanlage: ${st.label}`, enabled: false });
+    const drafts = threecx.getDraftCount();
+    if (drafts) items.push({ label: `Offene Anrufnotizen (${drafts})…`, click: () => threecx.showDrafts() });
     if (st.state === 'offline' || st.state === 'error' || st.state === 'login') {
       items.push({ label: 'Telefon neu verbinden', click: () => threecx.reconnect() });
     }
@@ -633,24 +525,12 @@ function buildMenu() {
         {
           label: 'Download-Ordner öffnen',
           accelerator: 'CmdOrCtrl+D',
-          click: () => {
-            const dlPath = store.get('downloadPath') || app.getPath('downloads');
-            shell.openPath(dlPath);
-          }
+          click: () => { shell.openPath(downloadDir()); }
         },
         { type: 'separator' },
         {
           label: 'Abmelden',
-          click: async () => {
-            const ses = session.fromPartition(PERSIST_PARTITION);
-            await ses.clearStorageData({ storages: ['cookies'] });
-            credentialsModule.clearCredentials();
-            lastAutoLoginAt = Date.now(); // block auto-login right after manual logout
-            if (mainWindow && !mainWindow.isDestroyed()) {
-              const siteUrl = store.get('siteUrl');
-              if (siteUrl) loadSite(siteUrl);
-            }
-          }
+          click: () => siteView.logout()
         },
         { type: 'separator' },
         ...(!isMac ? [
@@ -704,12 +584,12 @@ function buildMenu() {
         {
           label: 'Neu laden',
           accelerator: 'CmdOrCtrl+R',
-          click: () => { const wc = activeWebContents(); if (wc) wc.reload(); }
+          click: () => reloadActive(false)
         },
         {
           label: 'Erzwungenes Neuladen',
           accelerator: 'CmdOrCtrl+Shift+R',
-          click: () => { const wc = activeWebContents(); if (wc) wc.reloadIgnoringCache(); }
+          click: () => reloadActive(true)
         },
         {
           label: 'Entwicklerwerkzeuge',
@@ -745,6 +625,7 @@ function buildMenu() {
 // ── Auto-Start ────────────────────────────────────────────────
 
 function setupAutoStart() {
+  if (process.platform === 'linux') return; // dort von Electron nicht unterstützt
   const config = store.load();
   app.setLoginItemSettings({
     openAtLogin: !!config.autoStart,
@@ -757,10 +638,19 @@ function setupAutoStart() {
 let autoUpdaterReady = false;
 let manualUpdateCheck = false;
 let downloadInitiated = false;
+let installingUpdate = false;
 let progressWindow = null;
+const RELEASES_URL = 'https://github.com/KreativBunker/projektmanager-pro-desktop/releases/latest';
 
 function initAutoUpdater() {
   const { autoUpdater } = require('electron-updater');
+
+  // Auf dem Mac schließt der Updater die Fenster, bevor „before-quit“ kommt.
+  // Ohne dieses Signal würde das Fenster bei aktiver 3CX-Integration nur
+  // versteckt und der Neustart hängen bleiben.
+  if (process.platform === 'darwin') {
+    require('electron').autoUpdater.on('before-quit-for-update', () => { isQuitting = true; });
+  }
 
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = true;
@@ -844,6 +734,8 @@ function initAutoUpdater() {
       buttons: ['Jetzt neu starten', 'Später']
     }).then((result) => {
       if (result.response === 0) {
+        installingUpdate = true;
+        isQuitting = true;
         setImmediate(() => autoUpdater.quitAndInstall(false, true));
       }
     });
@@ -851,6 +743,7 @@ function initAutoUpdater() {
 
   autoUpdater.on('error', (err) => {
     const errMsg = err ? (err.stack || err.message) : 'Unbekannter Fehler';
+    if (installingUpdate) { installingUpdate = false; isQuitting = false; }
     console.error('[auto-updater] Fehler:', errMsg);
     closeDownloadProgress();
     const win = mainWindow || setupWindow;
@@ -864,8 +757,12 @@ function initAutoUpdater() {
       if (win) {
         const is404 = err && (err.statusCode === 404 || /404/.test(err.message));
         const isNetworkError = err && (err.code === 'ENOTFOUND' || err.code === 'ECONNREFUSED' || err.code === 'ETIMEDOUT' || err.code === 'ERR_INTERNET_DISCONNECTED');
+        // Ohne Apple-Zertifikat signierte Versionen kann der Mac nicht selbst ersetzen.
+        const isSignatureError = process.platform === 'darwin' && /code signature|codesign|designated requirement/i.test(errMsg);
         let detail;
-        if (is404) {
+        if (isSignatureError) {
+          detail = 'Diese Version kann sich auf dem Mac nicht selbst aktualisieren. Bitte laden Sie die neue Version von der Download-Seite und ersetzen Sie die App im Ordner „Programme“.';
+        } else if (is404) {
           detail = 'Die Update-Informationen konnten auf dem Server nicht gefunden werden. Bitte versuchen Sie es später erneut.';
         } else if (isNetworkError) {
           detail = 'Bitte prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.';
@@ -878,7 +775,11 @@ function initAutoUpdater() {
           message: wasDownloading
             ? 'Das Update konnte nicht heruntergeladen werden.'
             : 'Beim Suchen nach Updates ist ein Fehler aufgetreten.',
-          detail
+          detail,
+          buttons: isSignatureError ? ['Download-Seite öffnen', 'Schließen'] : ['OK'],
+          defaultId: 0
+        }).then(({ response }) => {
+          if (isSignatureError && response === 0) openExternal(RELEASES_URL);
         });
       }
     }
@@ -953,29 +854,23 @@ function checkForUpdates(manual = false) {
 
 // ── IPC Handlers ──────────────────────────────────────────────
 
-ipcMain.handle('get-config', () => {
-  const config = store.load();
-  // Attach the launch URL so the setup wizard can pre-fill the server field.
-  config._launchSiteUrl = getLaunchSiteUrl();
-  return config;
-});
+const settingsWindows = () => [configWindow, setupWindow];
 
-ipcMain.handle('save-config', (_event, config) => {
+handleFromWindows('get-config', settingsWindows, () => ({
+  ...store.load(),
+  // Vorbelegung des Einrichtungsassistenten (--site-url=…)
+  _launchSiteUrl: getLaunchSiteUrl(),
+  _platform: process.platform,
+}));
+
+handleFromWindows('save-config', settingsWindows, (_event, input) => {
+  const config = pickSettings(input);
+  if ('siteUrl' in config && !isValidSiteUrl(config.siteUrl)) throw new Error('Die Server-Adresse ist ungültig.');
   const oldUrl = store.get('siteUrl');
   store.save(config);
 
-  // Update autostart setting
-  if ('autoStart' in config) {
-    app.setLoginItemSettings({
-      openAtLogin: !!config.autoStart,
-      path: process.execPath
-    });
-  }
-
-  if (config.siteUrl && config.siteUrl !== oldUrl && mainWindow && !mainWindow.isDestroyed()) {
-    loadSite(config.siteUrl);
-    buildMenu();
-  }
+  if ('autoStart' in config) setupAutoStart();
+  if (config.siteUrl && normalizeUrl(config.siteUrl) !== normalizeUrl(oldUrl)) siteView.applySiteUrl(oldUrl);
 
   // 3CX-Integration nach Konfigurationsänderung neu anwenden (Tab-Leiste
   // ein-/ausblenden, Web-Client laden/entladen, Menü aktualisieren).
@@ -990,19 +885,23 @@ ipcMain.handle('save-config', (_event, config) => {
 
 // ── Tab-Leiste (shell.html) ───────────────────────────────────
 
-ipcMain.handle('shell:select-tab', (_event, tab) => {
+const shellWindow = () => [mainWindow];
+
+handleFromWindows('shell:retry-site', shellWindow, () => { siteView.retry(); });
+
+handleFromWindows('shell:select-tab', shellWindow, (_event, tab) => {
   selectTab(tab);
   return getShellState();
 });
 
-ipcMain.handle('shell:get-state', () => getShellState());
+handleFromWindows('shell:get-state', shellWindow, () => getShellState());
 
-ipcMain.handle('shell:open-settings', () => {
+handleFromWindows('shell:open-settings', shellWindow, () => {
   openConfigWindow();
   return true;
 });
 
-ipcMain.handle('finish-setup', () => {
+handleFromWindows('finish-setup', () => [setupWindow], () => {
   if (setupWindow) {
     setupWindow.close();
   }
@@ -1010,43 +909,59 @@ ipcMain.handle('finish-setup', () => {
   return true;
 });
 
-ipcMain.handle('test-connection', async (_event, url) => {
+// GET-Anfrage mit Zeitlimit; Antwort höchstens 256 KB (reicht zur Erkennung).
+function fetchText(url) {
   return new Promise((resolve) => {
-    let normalizedUrl = url;
-    if (!normalizedUrl.startsWith('http://') && !normalizedUrl.startsWith('https://')) {
-      normalizedUrl = 'https://' + normalizedUrl;
-    }
-
-    const request = net.request({
-      url: normalizedUrl,
-      method: 'HEAD',
-      redirect: 'follow'
-    });
-
-    const timeout = setTimeout(() => {
-      request.abort();
-      resolve({ ok: false, error: 'Timeout' });
-    }, 10000);
-
+    const request = net.request({ url, method: 'GET', redirect: 'follow', credentials: 'omit' });
+    let body = '';
+    let done = false;
+    const finish = (result) => { if (done) return; done = true; clearTimeout(timeout); resolve(result); };
+    const timeout = setTimeout(() => { finish({ error: 'TIMED_OUT' }); request.abort(); }, 10000);
+    let finalUrl = url;
+    request.on('redirect', (_status, _method, redirectUrl) => { finalUrl = redirectUrl; });
     request.on('response', (response) => {
-      clearTimeout(timeout);
-      resolve({ ok: response.statusCode < 400, statusCode: response.statusCode });
+      const end = () => finish({ statusCode: response.statusCode, body, finalUrl });
+      response.on('data', (chunk) => {
+        body += chunk.toString('utf8');
+        if (body.length > 256 * 1024) { end(); request.abort(); }
+      });
+      response.on('end', end);
+      response.on('error', (error) => finish({ error: error.message }));
     });
-
-    request.on('error', (error) => {
-      clearTimeout(timeout);
-      resolve({ ok: false, error: error.message });
-    });
-
+    request.on('error', (error) => finish({ error: error.message }));
     request.end();
   });
+}
+
+// → { ok, canContinue, message, url, insecure }
+handleFromWindows('test-connection', settingsWindows, async (_event, input) => {
+  if (!isValidSiteUrl(input)) {
+    return { ok: false, canContinue: false, message: 'Bitte eine vollständige Adresse eingeben, z. B. https://meine-firma.de' };
+  }
+  const url = normalizeUrl(input);
+  let result = null;
+  for (const probe of probeUrls(url)) {
+    const response = await fetchText(probe);
+    const judged = judgeResponse(response);
+    // Die aussagekräftigste Meldung ist die der ersten Adresse.
+    if (!result || judged.ok) result = judged;
+    // Leitet der Server selbst auf https bzw. mit/ohne www um, gleich diese Adresse verwenden.
+    if (judged.ok && isSiteUrl(response.finalUrl, url)) {
+      const u = new URL(url);
+      const final = new URL(response.finalUrl);
+      if (final.origin !== u.origin) result.url = final.origin + (u.pathname === '/' ? '' : u.pathname);
+    }
+    if (judged.ok || response.error) break;
+  }
+  const used = result.url || url;
+  return { ...result, url: used, insecure: used.startsWith('http://') };
 });
 
-ipcMain.handle('select-directory', async () => {
-  const win = configWindow || setupWindow || mainWindow;
+handleFromWindows('select-directory', settingsWindows, async () => {
+  const win = configWindow || setupWindow;
   const result = await dialog.showOpenDialog(win, {
     properties: ['openDirectory'],
-    title: 'Download-Ordner wählen'
+    title: 'Ordner wählen'
   });
   if (!result.canceled && result.filePaths.length > 0) {
     return result.filePaths[0];
@@ -1054,122 +969,26 @@ ipcMain.handle('select-directory', async () => {
   return null;
 });
 
-/**
- * Try to remap a path by replacing its base with the configured synologyDrivePath.
- * Works by testing progressively shorter suffixes of the original path against
- * synologyDrivePath until a match on disk is found.
- *
- * Example:
- *   original:         /Users/Admin/SynologyDrive/ProjektManager/Kunde/Projekt
- *   synologyDrivePath: /Users/Local/SynologyDrive/ProjektManager
- *   → tries suffixes until /Users/Local/SynologyDrive/ProjektManager/Kunde/Projekt exists
- *
- * @returns {string|null} The remapped path if it exists, or null.
- */
-function tryRemapWithSynologyPath(originalPath) {
-  const synologyDrivePath = store.get('synologyDrivePath');
-  if (!synologyDrivePath || !originalPath) return null;
-
-  const parts = originalPath.replace(/\\/g, '/').split('/').filter(Boolean);
-  for (let i = 1; i < parts.length; i++) {
-    const suffix = parts.slice(i).join(path.sep);
-    const candidate = path.join(synologyDrivePath, suffix);
-    if (fs.existsSync(candidate)) {
-      return candidate;
-    }
-  }
-  return null;
-}
-
-ipcMain.handle('open-file', async (_event, filePath) => {
-  console.log('[open-file] Pfad:', filePath);
-  if (fs.existsSync(filePath)) {
-    return shell.openPath(filePath);
-  }
-  // Fallback: try remapping with the local Synology Drive path
-  const remapped = tryRemapWithSynologyPath(filePath);
-  if (remapped) {
-    console.log('[open-file] Remapped:', remapped);
-    return shell.openPath(remapped);
-  }
-  console.warn('[open-file] Nicht gefunden:', filePath);
-  return `Datei nicht gefunden: ${filePath}`;
+// Portal: Projektordner öffnen. Rückgabe '' oder Fehlertext.
+handleFromSite('open-folder', (_event, folderPath) => {
+  const base = store.get('synologyDrivePath');
+  // Ohne eingestellten Ordner fragt das Portal gleich mit dem relativen Pfad
+  // nach (open-nas-folder); erst dort erscheint der Hinweis.
+  const result = resolveFolder(base, folderPath);
+  return result.ok ? shell.openPath(result.path) : result.message;
 });
 
-ipcMain.handle('open-folder', async (_event, folderPath) => {
-  console.log('[open-folder] Pfad:', folderPath);
-  if (fs.existsSync(folderPath)) {
-    return shell.openPath(folderPath);
-  }
-  // Fallback: try remapping with the local Synology Drive path
-  const remapped = tryRemapWithSynologyPath(folderPath);
-  if (remapped) {
-    console.log('[open-folder] Remapped:', remapped);
-    return shell.openPath(remapped);
-  }
-  console.warn('[open-folder] Nicht gefunden:', folderPath);
-  return `Ordner nicht gefunden: ${folderPath}`;
-});
-
-ipcMain.handle('open-nas-folder', async (_event, relativePath) => {
-  const synologyDrivePath = store.get('synologyDrivePath');
-  if (!synologyDrivePath || !relativePath) {
-    console.warn('[open-nas-folder] Synology Drive Pfad nicht konfiguriert oder relativer Pfad fehlt.');
-    return 'Synology Drive Pfad nicht konfiguriert.';
-  }
-  const fullPath = path.join(synologyDrivePath, relativePath);
-  console.log('[open-nas-folder] Pfad:', fullPath);
-  if (fs.existsSync(fullPath)) {
-    return shell.openPath(fullPath);
-  }
-  console.warn('[open-nas-folder] Nicht gefunden:', fullPath);
-  return `Ordner nicht gefunden: ${fullPath}`;
-});
-
-ipcMain.handle('show-in-folder', (_event, filePath) => {
-  console.log('[show-in-folder] Pfad:', filePath);
-  if (fs.existsSync(filePath)) {
-    shell.showItemInFolder(filePath);
-    return '';
-  }
-  console.warn('[show-in-folder] Nicht gefunden:', filePath);
-  return `Datei nicht gefunden: ${filePath}`;
-});
+handleFromSite('open-nas-folder', (_event, relativePath) =>
+  openProjectFolder(resolveRelativeFolder(store.get('synologyDrivePath'), relativePath)));
 
 // ── Notifications ─────────────────────────────────────────────
 
-let notificationSoundWindow = null;
-
+// Den Ton spielt die Tab-Leiste des Hauptfensters ab. Ein eigenes unsichtbares
+// Fenster dafür würde verhindern, dass sich die App beenden lässt.
 function playNotificationSound() {
-  const config = store.load();
-  if (!config.notificationSoundEnabled) return;
-
-  const soundPath = path.join(__dirname, 'assets', 'sounds', 'notification.wav');
-  if (!fs.existsSync(soundPath)) {
-    // Fallback: system beep
-    if (shell.beep) shell.beep();
-    return;
-  }
-
-  // Use a hidden BrowserWindow to play audio (works reliably across all platforms)
-  if (notificationSoundWindow && !notificationSoundWindow.isDestroyed()) {
-    notificationSoundWindow.webContents.executeJavaScript(
-      `new Audio('file://${soundPath.replace(/\\/g, '/')}').play().catch(function(){})`
-    ).catch(() => {});
-    return;
-  }
-
-  notificationSoundWindow = new BrowserWindow({
-    show: false,
-    width: 1,
-    height: 1,
-    webPreferences: { contextIsolation: true, nodeIntegration: false }
-  });
-  notificationSoundWindow.loadURL('about:blank').then(() => {
-    notificationSoundWindow.webContents.executeJavaScript(
-      `new Audio('file://${soundPath.replace(/\\/g, '/')}').play().catch(function(){})`
-    ).catch(() => {});
-  });
+  if (!store.get('notificationSoundEnabled')) return;
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('shell:play-sound');
+  else shell.beep();
 }
 
 function updateTrayBadge(count) {
@@ -1189,15 +1008,8 @@ function updateTrayBadge(count) {
   // Windows: taskbar overlay icon
   if (process.platform === 'win32' && mainWindow && !mainWindow.isDestroyed()) {
     if (num > 0) {
-      // Create a small overlay badge image
-      const badgeCanvas = `data:image/svg+xml,${encodeURIComponent(
-        `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">` +
-        `<circle cx="8" cy="8" r="8" fill="#ff3b30"/>` +
-        `<text x="8" y="12" text-anchor="middle" fill="#fff" font-size="10" font-family="sans-serif">${num > 9 ? '9+' : num}</text>` +
-        `</svg>`
-      )}`;
-      const img = nativeImage.createFromDataURL(badgeCanvas);
-      mainWindow.setOverlayIcon(img, `${num} ungelesen`);
+      const file = num > 9 ? '9plus' : String(num);
+      mainWindow.setOverlayIcon(nativeImage.createFromPath(path.join(__dirname, 'assets', 'badges', `${file}.png`)), `${num} ungelesen`);
     } else {
       mainWindow.setOverlayIcon(null, '');
     }
@@ -1221,7 +1033,7 @@ function showSystemNotification(data) {
   return true;
 }
 
-ipcMain.handle('show-notification', (_event, data) => {
+handleFromSite('show-notification', (_event, data) => {
   const config = store.load();
   if (!config.notificationsEnabled) return false;
   if (!Notification.isSupported()) return false;
@@ -1243,8 +1055,9 @@ ipcMain.handle('show-notification', (_event, data) => {
       mainWindow.focus();
       selectTab('site');
       // Send navigation data to the web content
-      if (siteView && data && (data.type || data.roomId || data.url)) {
-        siteView.webContents.send('notification-navigate', {
+      const wc = siteView.getWebContents();
+      if (wc && isSiteUrl(wc.getURL(), store.get('siteUrl')) && data && (data.type || data.roomId || data.url)) {
+        wc.send('notification-navigate', {
           type: data.type || 'general',
           roomId: data.roomId || null,
           projectId: data.projectId || null,
@@ -1260,29 +1073,20 @@ ipcMain.handle('show-notification', (_event, data) => {
   return true;
 });
 
-ipcMain.handle('update-badge', (_event, count) => {
+handleFromSite('update-badge', (_event, count) => {
   updateTrayBadge(count);
   return true;
 });
 
-ipcMain.handle('clear-login-data', async () => {
-  const ses = session.fromPartition(PERSIST_PARTITION);
-  await ses.clearStorageData({ storages: ['cookies'] });
-  credentialsModule.clearCredentials();
-  lastAutoLoginAt = Date.now();
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    const siteUrl = store.get('siteUrl');
-    if (siteUrl) loadSite(siteUrl);
-  }
-  return true;
-});
+// preload.js: Brücke nur für das Portal anbieten.
+ipcMain.on('site:is-portal', (event) => { event.returnValue = isFromSite(event); });
+ipcMain.on('site:login-submitted', siteView.onLoginSubmitted);
 
-ipcMain.handle('credentials:save', (_e, creds) => credentialsModule.saveCredentials(creds));
-ipcMain.handle('credentials:clear', () => credentialsModule.clearCredentials());
-ipcMain.handle('credentials:has', () => credentialsModule.hasCredentials());
-ipcMain.handle('credentials:available', () => credentialsModule.isAvailable());
+handleFromWindows('credentials:clear', settingsWindows, () => credentialsModule.clearCredentials());
+handleFromWindows('credentials:has', settingsWindows, () => credentialsModule.hasCredentials());
+handleFromWindows('credentials:available', settingsWindows, () => credentialsModule.isAvailable());
 
-ipcMain.handle('get-notification-settings', () => {
+handleFromSite('get-notification-settings', () => {
   const config = store.load();
   return {
     notificationsEnabled: config.notificationsEnabled !== false,

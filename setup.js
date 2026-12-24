@@ -1,5 +1,5 @@
 (async function () {
-  const config = await window.pmpDesktop.getConfig();
+  const config = await window.pmpSettings.getConfig();
   let currentStep = 0;
 
   const elUrl = document.getElementById('setupUrl');
@@ -14,6 +14,7 @@
   elPath.value = config.downloadPath || '';
   elSynology.value = config.synologyDrivePath || '';
   elAutoOpen.checked = config.openFilesLocally !== false;
+  document.getElementById('autoStartRow').hidden = config._platform === 'linux';
 
   // Pre-fill server URL if passed via --site-url argument (e.g. from a custom installer)
   if (config._launchSiteUrl) {
@@ -33,42 +34,46 @@
   }
 
   // Step 1: Test connection
-  document.getElementById('btnStep1Next').addEventListener('click', async () => {
+  const btnTest = document.getElementById('btnStep1Next');
+  const btnContinue = document.getElementById('btnContinueAnyway');
+
+  function showTest(kind, text) {
+    elConnTest.className = 'connection-test ' + kind;
+    elConnTest.textContent = text;
+  }
+
+  btnTest.addEventListener('click', async () => {
     const url = elUrl.value.trim();
     if (!url) {
       elUrl.focus();
       return;
     }
 
-    let normalizedUrl = url;
-    if (!normalizedUrl.startsWith('http://') && !normalizedUrl.startsWith('https://')) {
-      normalizedUrl = 'https://' + normalizedUrl;
-      elUrl.value = normalizedUrl;
-    }
-
+    btnContinue.hidden = true;
+    btnTest.disabled = true;
     elConnTest.className = 'connection-test testing';
     elConnTest.innerHTML = '<span class="spinner"></span> Verbindung wird getestet…';
 
     try {
-      const result = await window.pmpDesktop.testConnection(normalizedUrl);
-      if (result.ok) {
-        elConnTest.className = 'connection-test success';
-        elConnTest.textContent = 'Verbindung erfolgreich! Server erreichbar.';
+      const result = await window.pmpSettings.testConnection(url);
+      if (result.url) elUrl.value = result.url;
+      if (result.ok && !result.insecure) {
+        showTest('success', result.message);
         setTimeout(() => showStep(1), 800);
       } else {
-        elConnTest.className = 'connection-test error';
-        elConnTest.textContent = 'Server antwortet nicht. Bitte URL prüfen. (' + (result.error || 'Timeout') + ')';
+        const warning = result.insecure ? ' Achtung: Die Adresse ist unverschlüsselt (http). Passwörter und Daten wären im Netzwerk lesbar.' : '';
+        showTest('error', result.message + warning);
+        btnContinue.hidden = !result.canContinue;
       }
     } catch (e) {
-      // Auch wenn der Test fehlschlägt, erlauben wir den Fortschritt
-      elConnTest.className = 'connection-test error';
-      elConnTest.innerHTML = 'Verbindungstest fehlgeschlagen – aber Sie können trotzdem <a href="#" id="continueAnyway" style="color:#0073aa;cursor:pointer;">fortfahren</a>.';
-      document.getElementById('continueAnyway').addEventListener('click', (ev) => {
-        ev.preventDefault();
-        showStep(1);
-      });
+      showTest('error', 'Der Verbindungstest ist fehlgeschlagen: ' + e.message);
+    } finally {
+      btnTest.disabled = false;
     }
   });
+
+  btnContinue.addEventListener('click', () => showStep(1));
+  elUrl.addEventListener('input', () => { btnContinue.hidden = true; });
 
   // Enter key in URL field
   elUrl.addEventListener('keydown', (e) => {
@@ -77,12 +82,12 @@
 
   // Step 2: Download settings
   document.getElementById('btnSetupDir').addEventListener('click', async () => {
-    const dir = await window.pmpDesktop.selectDirectory();
+    const dir = await window.pmpSettings.selectDirectory();
     if (dir) elPath.value = dir;
   });
 
   document.getElementById('btnSetupSynology').addEventListener('click', async () => {
-    const dir = await window.pmpDesktop.selectDirectory();
+    const dir = await window.pmpSettings.selectDirectory();
     if (dir) elSynology.value = dir;
   });
 
@@ -96,10 +101,8 @@
     if (elSynology.value) {
       summaryItems.push('<strong>Synology Drive:</strong> ' + escapeHtml(elSynology.value));
     }
-    summaryItems.push(
-      '<strong>Auto-Öffnen:</strong> ' + (elAutoOpen.checked ? 'Ja' : 'Nein'),
-      '<strong>Autostart:</strong> ' + (elAutoStart.checked ? 'Ja' : 'Nein')
-    );
+    summaryItems.push('<strong>Auto-Öffnen:</strong> ' + (elAutoOpen.checked ? 'Ja' : 'Nein'));
+    if (config._platform !== 'linux') summaryItems.push('<strong>Autostart:</strong> ' + (elAutoStart.checked ? 'Ja' : 'Nein'));
     elSummary.innerHTML = summaryItems.join('<br>');
     showStep(2);
   });
@@ -107,7 +110,7 @@
   // Step 3: Finish
   document.getElementById('btnStep3Back').addEventListener('click', () => showStep(1));
   document.getElementById('btnFinish').addEventListener('click', async () => {
-    await window.pmpDesktop.saveConfig({
+    await window.pmpSettings.saveConfig({
       siteUrl: elUrl.value.trim(),
       downloadPath: elPath.value,
       synologyDrivePath: elSynology.value,
@@ -115,7 +118,7 @@
       autoStart: elAutoStart.checked,
       setupCompleted: true
     });
-    window.pmpDesktop.finishSetup();
+    window.pmpSettings.finishSetup();
   });
 
   function escapeHtml(text) {

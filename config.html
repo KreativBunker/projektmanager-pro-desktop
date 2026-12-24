@@ -111,11 +111,12 @@
       border-radius: 50%;
       transition: transform 0.2s;
     }
+    .toggle input:focus-visible + .slider { outline: 2px solid #0073aa; outline-offset: 2px; }
     .toggle input:checked + .slider { background: #0073aa; }
     .toggle input:checked + .slider::before { transform: translateX(20px); }
     .hint {
       font-size: 12px;
-      color: #86868b;
+      color: #6e6e73;
       margin-top: 4px;
     }
     .status {
@@ -124,8 +125,13 @@
       margin-top: 12px;
       min-height: 20px;
     }
-    .status.success { color: #34c759; }
-    .status.error { color: #ff3b30; }
+    .status-inline { font-size: 12px; margin-top: 4px; }
+    .status-inline.success { color: #1b7a3d; }
+    .status-inline.error { color: #b3261e; }
+    .btn:focus-visible { outline: 2px solid #0073aa; outline-offset: 2px; }
+    [hidden] { display: none !important; }
+    .status.success { color: #1b7a3d; }
+    .status.error { color: #b3261e; }
   </style>
 </head>
 <body>
@@ -162,15 +168,23 @@
   </div>
 
   <div class="toggle-row">
-    <label>Dateien nach Download automatisch öffnen</label>
+    <label for="openFilesLocally">Dokumente nach Download automatisch öffnen</label>
     <label class="toggle">
       <input type="checkbox" id="openFilesLocally" checked>
       <span class="slider"></span>
     </label>
   </div>
 
+  <div class="toggle-row" id="autoStartRow">
+    <label for="autoStart">Mit dem System starten</label>
+    <label class="toggle">
+      <input type="checkbox" id="autoStart">
+      <span class="slider"></span>
+    </label>
+  </div>
+
   <div class="toggle-row">
-    <label>Benachrichtigungen</label>
+    <label for="notificationsEnabled">Benachrichtigungen</label>
     <label class="toggle">
       <input type="checkbox" id="notificationsEnabled" checked>
       <span class="slider"></span>
@@ -178,7 +192,7 @@
   </div>
 
   <div class="toggle-row">
-    <label>Benachrichtigungs-Sound</label>
+    <label for="notificationSoundEnabled">Benachrichtigungs-Sound</label>
     <label class="toggle">
       <input type="checkbox" id="notificationSoundEnabled" checked>
       <span class="slider"></span>
@@ -186,20 +200,20 @@
   </div>
 
   <div class="toggle-row">
-    <label>Automatisch angemeldet bleiben</label>
+    <label for="autoLoginEnabled">Automatisch angemeldet bleiben</label>
     <label class="toggle">
       <input type="checkbox" id="autoLoginEnabled">
       <span class="slider"></span>
     </label>
   </div>
-  <p class="hint" id="autoLoginHint">Zugangsdaten werden verschlüsselt im System-Schlüsselbund gespeichert und nur für das automatische Anmelden verwendet.</p>
+  <p class="hint" id="autoLoginHint">Zugangsdaten werden verschlüsselt gespeichert (Schlüsselbund des Systems) und nur zum Anmelden an der oben eingetragenen Adresse über https verwendet. Beim Abmelden werden sie gelöscht.</p>
   <button class="btn btn-secondary" id="btnClearCreds" style="display:none; width:100%; margin-top:8px;">Gespeicherte Zugangsdaten entfernen</button>
 
   <hr style="border:none;border-top:1px solid #d2d2d7;margin:24px 0 16px;">
   <h1 style="font-size:16px;">3CX-Telefonie</h1>
 
   <div class="toggle-row">
-    <label>3CX-Integration aktivieren</label>
+    <label for="threecxEnabled">3CX-Integration aktivieren</label>
     <label class="toggle">
       <input type="checkbox" id="threecxEnabled">
       <span class="slider"></span>
@@ -215,7 +229,11 @@
 
     <div class="form-group">
       <label for="threecxApiKey">API-Key (aus WordPress)</label>
-      <input type="text" id="threecxApiKey" placeholder="API-Key aus „3CX-Telefonie" im CRM">
+      <div class="row">
+        <input type="text" id="threecxApiKey" placeholder="API-Key aus „3CX-Telefonie" im CRM">
+        <button type="button" class="btn btn-secondary" id="btnTestKey">Testen</button>
+      </div>
+      <p class="status-inline" id="keyStatus" role="status"></p>
       <p class="hint">Im WordPress-Backend unter ProjektManager Pro → 3CX-Telefonie erzeugen.</p>
     </div>
 
@@ -234,7 +252,7 @@
     </div>
 
     <div class="toggle-row">
-      <label>Mikrofon für 3CX freigeben</label>
+      <label for="threecxAllowMedia">Mikrofon für 3CX freigeben</label>
       <label class="toggle">
         <input type="checkbox" id="threecxAllowMedia">
         <span class="slider"></span>
@@ -244,7 +262,8 @@
   </div>
 
   <button class="btn btn-primary" id="btnSave">Speichern &amp; Verbinden</button>
-  <p class="status" id="status"></p>
+  <p class="status" id="status" role="status"></p>
+  <button type="button" class="btn btn-secondary" id="btnSaveAnyway" style="width:100%;" hidden>Trotzdem speichern</button>
 
   <script src="config.js"></script>
 </body>

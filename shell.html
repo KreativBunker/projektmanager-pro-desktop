@@ -27,7 +27,8 @@
     #tabbar { position: absolute; top: 0; left: 0; right: 0; height: var(--bar-h); display: flex; align-items: stretch;
       background: var(--bg); border-bottom: 1px solid var(--border); }
     body.no-tabs #tabbar { display: none; }
-    .tab { display: flex; align-items: center; gap: 8px; padding: 0 16px; margin: 6px 0 0 6px; border-radius: 8px 8px 0 0;
+    #tabs { display: flex; align-items: stretch; }
+    .tab { font: inherit; display: flex; align-items: center; gap: 8px; padding: 0 16px; margin: 6px 0 0 6px; border-radius: 8px 8px 0 0;
       background: var(--bg-tab); color: var(--fg-dim); cursor: pointer; border: 1px solid transparent; border-bottom: none; white-space: nowrap; }
     .tab:hover { color: var(--fg); }
     .tab.active { background: var(--bg-tab-active); color: var(--fg); border-color: var(--border); }
@@ -84,27 +85,30 @@
     .card .meta { font-size: 12px; color: var(--fg-dim); margin-top: 10px; }
     .card .actions { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
 
-    button { font: inherit; padding: 7px 14px; border-radius: 7px; border: 1px solid var(--border); background: #444; color: var(--fg); cursor: pointer; }
-    button:hover { background: #505050; }
-    button.primary { background: var(--info); border-color: var(--info); }
-    button.primary:hover { background: #2a94ff; }
-    button.small { padding: 3px 9px; font-size: 11px; }
+    button:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
+    button:not(.tab) { font: inherit; padding: 7px 14px; border-radius: 7px; border: 1px solid var(--border); background: #444; color: var(--fg); cursor: pointer; }
+    button:not(.tab):hover { background: #505050; }
+    button.primary:not(.tab) { background: var(--info); border-color: var(--info); }
+    button.primary:not(.tab):hover { background: #2a94ff; }
+    button.small:not(.tab) { padding: 3px 9px; font-size: 11px; }
   </style>
 </head>
 <body class="no-tabs">
   <div id="tabbar">
-    <div class="tab active" id="tabSite" data-tab="site" title="ProjektManager (Strg/Cmd+1)">
-      <span>ProjektManager</span>
-    </div>
-    <div class="tab" id="tabPhone" data-tab="phone" title="3CX-Telefon (Strg/Cmd+2)">
-      <span class="dot" id="phoneDot"></span>
-      <span>Telefon (3CX)</span>
-      <span class="sub" id="phoneSub"></span>
+    <div id="tabs" role="tablist" aria-label="Ansicht">
+      <button type="button" class="tab active" id="tabSite" role="tab" aria-selected="true" title="ProjektManager (Strg/Cmd+1)">
+        <span>ProjektManager</span>
+      </button>
+      <button type="button" class="tab" id="tabPhone" role="tab" aria-selected="false" tabindex="-1" title="3CX-Telefon (Strg/Cmd+2)">
+        <span class="dot" id="phoneDot"></span>
+        <span>Telefon (3CX)</span>
+        <span class="sub" id="phoneSub"></span>
+      </button>
     </div>
     <div id="spacer"></div>
     <div id="statuspill" title="Verbindung zur Telefonanlage">
       <span class="dot" id="pillDot"></span>
-      <span id="pillText"></span>
+      <span id="pillText" role="status"></span>
       <button class="small" id="pillReconnect" hidden>Neu verbinden</button>
     </div>
   </div>
@@ -112,12 +116,12 @@
   <div id="content">
     <div id="banner">
       <span class="dot"></span>
-      <span class="text" id="bannerText"></span>
+      <span class="text" id="bannerText" role="status"></span>
       <button class="small" id="bannerReconnect">Neu verbinden</button>
     </div>
 
     <div id="placeholder">
-      <div class="card" id="card">
+      <div class="card" id="card" role="status">
         <div class="head">
           <span class="big"></span>
           <h1 id="cardTitle">Keine Verbindung zur Telefonanlage</h1>

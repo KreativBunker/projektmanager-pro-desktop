@@ -1,40 +1,37 @@
+// Brücke für die ProjektManager-Ansicht (WordPress). Enthält nur, was das
+// Portal braucht – Einstellungen, API-Key und Dateizugriffe sind hier bewusst
+// nicht erreichbar (siehe settings-preload.js).
 const { contextBridge, ipcRenderer } = require('electron');
 
-contextBridge.exposeInMainWorld('pmpDesktop', {
-  // Config
-  getConfig: () => ipcRenderer.invoke('get-config'),
-  saveConfig: (config) => ipcRenderer.invoke('save-config', config),
+// Der Hauptprozess entscheidet anhand der Seitenadresse. Fremde Seiten
+// bekommen gar keine Brücke; zusätzlich prüft jeder Aufruf den Absender.
+if (ipcRenderer.sendSync('site:is-portal') === true) {
+  contextBridge.exposeInMainWorld('pmpDesktop', {
+    // Projektordner auf dem NAS (nur unterhalb des Synology-Drive-Ordners)
+    openFolder: (folderPath) => ipcRenderer.invoke('open-folder', folderPath),
+    openNasFolder: (relativePath) => ipcRenderer.invoke('open-nas-folder', relativePath),
 
-  // Setup
-  testConnection: (url) => ipcRenderer.invoke('test-connection', url),
-  finishSetup: () => ipcRenderer.invoke('finish-setup'),
+    // Benachrichtigungen
+    showNotification: (data) => ipcRenderer.invoke('show-notification', data),
+    updateBadge: (count) => ipcRenderer.invoke('update-badge', count),
+    getNotificationSettings: () => ipcRenderer.invoke('get-notification-settings'),
+    onNotificationNavigate: (callback) => {
+      ipcRenderer.on('notification-navigate', (_event, data) => callback(data));
+    },
 
-  // File system
-  selectDirectory: () => ipcRenderer.invoke('select-directory'),
-  openFile: (filePath) => ipcRenderer.invoke('open-file', filePath),
-  openFolder: (folderPath) => ipcRenderer.invoke('open-folder', folderPath),
-  openNasFolder: (relativePath) => ipcRenderer.invoke('open-nas-folder', relativePath),
-  showInFolder: (filePath) => ipcRenderer.invoke('show-in-folder', filePath),
+    isDesktopApp: true
+  });
 
-  // Notifications
-  showNotification: (data) => ipcRenderer.invoke('show-notification', data),
-  updateBadge: (count) => ipcRenderer.invoke('update-badge', count),
-  getNotificationSettings: () => ipcRenderer.invoke('get-notification-settings'),
-  onNotificationNavigate: (callback) => {
-    ipcRenderer.on('notification-navigate', (_event, data) => callback(data));
-  },
-
-  // Session
-  clearLoginData: () => ipcRenderer.invoke('clear-login-data'),
-
-  // Credentials (encrypted via OS keychain)
-  credentials: {
-    save: (creds) => ipcRenderer.invoke('credentials:save', creds),
-    clear: () => ipcRenderer.invoke('credentials:clear'),
-    has: () => ipcRenderer.invoke('credentials:has'),
-    available: () => ipcRenderer.invoke('credentials:available')
-  },
-
-  // Info
-  isDesktopApp: true
-});
+  // „Automatisch angemeldet bleiben“: Eingaben im WordPress- bzw.
+  // Portal-Anmeldeformular melden. Ob und wann sie gespeichert werden,
+  // entscheidet der Hauptprozess.
+  window.addEventListener('submit', (event) => {
+    const form = event.target;
+    if (!form || !form.querySelector) return;
+    const user = form.querySelector('#user_login, #pmp-user-login');
+    const pass = form.querySelector('#user_pass, #pmp-user-pass');
+    if (user && pass && user.value && pass.value) {
+      ipcRenderer.send('site:login-submitted', { username: user.value, password: pass.value });
+    }
+  }, true);
+}

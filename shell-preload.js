@@ -10,6 +10,10 @@ contextBridge.exposeInMainWorld('pmpShell', {
   onState: (callback) => ipcRenderer.on('shell:state', (_event, state) => callback(state)),
   // 3CX: sofort neu verbinden
   reconnectPhone: () => ipcRenderer.invoke('threecx:reconnect'),
+  // ProjektManager: nach Ladefehler sofort neu versuchen
+  retrySite: () => ipcRenderer.invoke('shell:retry-site'),
+  // Benachrichtigungston abspielen
+  onPlaySound: (callback) => ipcRenderer.on('shell:play-sound', () => callback()),
   // Einstellungen öffnen
   openSettings: () => ipcRenderer.invoke('shell:open-settings'),
 });
