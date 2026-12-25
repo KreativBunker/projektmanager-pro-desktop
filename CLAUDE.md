@@ -48,4 +48,5 @@ Electron-basierte Desktop-App für ProjektManager Pro (WordPress). Unterstützt 
 
 - Builds werden durch Git-Tags (`v*`) via GitHub Actions ausgelöst
 - Workflow: `.github/workflows/build-and-release.yml`
+- Testlauf: Workflow von Hand starten, Haken „Testlauf“ stehen lassen (Vorgabe). Baut nur Artefakte zum Herunterladen, ohne Tag und Release. Ohne Haken wird sofort veröffentlicht
 - Zielplattformen: macOS (dmg/zip), Windows (nsis/portable), Linux (AppImage/deb/rpm)
