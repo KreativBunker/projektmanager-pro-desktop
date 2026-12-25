@@ -10,6 +10,10 @@ on:
         description: 'Version ohne v (z. B. 1.6.0). Leer = Version aus package.json'
         required: false
         default: ''
+      testlauf:
+        description: 'Testlauf: nur bauen, nichts veröffentlichen. Zum Veröffentlichen Haken entfernen.'
+        type: boolean
+        default: true
 
 # Schreibrecht nur für die Jobs, die Tag bzw. Release anlegen.
 permissions:
@@ -26,6 +30,8 @@ jobs:
       contents: write
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
+      # Testlauf baut den gewählten Branch, ein Release immer das Tag.
+      ref: ${{ inputs.testlauf == true && github.sha || steps.tag.outputs.tag }}
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -60,17 +66,18 @@ jobs:
       - name: Version prüfen
         env:
           TAG: ${{ steps.tag.outputs.tag }}
+          TESTLAUF: ${{ inputs.testlauf == true }}
         run: |
           REF=HEAD
-          if git fetch --quiet --depth 1 origin "refs/tags/$TAG:refs/tags/$TAG" 2>/dev/null; then REF="$TAG"; fi
+          if [ "$TESTLAUF" != "true" ] && git fetch --quiet --depth 1 origin "refs/tags/$TAG:refs/tags/$TAG" 2>/dev/null; then REF="$TAG"; fi
           PACKAGE_VERSION=$(git show "$REF:package.json" | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")
           if [ "$TAG" != "v$PACKAGE_VERSION" ]; then
             echo "::error::Tag $TAG passt nicht zur Version $PACKAGE_VERSION in package.json. Bitte Tag v$PACKAGE_VERSION verwenden oder die Version anpassen."
             exit 1
           fi
 
-      - name: Tag anlegen (nur bei manuellem Start)
-        if: github.event_name == 'workflow_dispatch'
+      - name: Tag anlegen (nur bei manuellem Release)
+        if: github.event_name == 'workflow_dispatch' && inputs.testlauf != true
         env:
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
@@ -105,7 +112,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ needs.prepare.outputs.tag }}
+          ref: ${{ needs.prepare.outputs.ref }}
 
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -217,6 +224,7 @@ jobs:
   # Erst wenn alle Plattformen gebaut sind, entsteht das Release – so bleiben bei
   # Fehlern keine leeren Entwürfe zurück.
   release:
+    if: inputs.testlauf != true
     needs: [prepare, build]
     runs-on: ubuntu-latest
     permissions:
