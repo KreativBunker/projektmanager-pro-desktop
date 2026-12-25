@@ -66,6 +66,8 @@ module.exports = {
     "config.html",
     "config.js",
     "store.js",
+    "theme.js",
+    "theme-page.js",
     "credentials.js",
     "threecx.js",
     "caller-popup.html",

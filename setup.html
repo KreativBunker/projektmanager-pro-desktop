@@ -4,12 +4,15 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Setup – ProjektManager Pro</title>
+  <script src="theme-page.js"></script>
+  <link rel="stylesheet" href="assets/pmp-tokens.css">
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
+    ::placeholder { color: var(--pmp-placeholder); }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      background: linear-gradient(135deg, #667eea 0%, #0073aa 100%);
-      color: #1d1d1f;
+      background: var(--pmp-app-bg);
+      color: var(--pmp-text-color);
       height: 100vh;
       display: flex;
       align-items: center;
@@ -18,18 +21,18 @@
       user-select: none;
     }
     .wizard {
-      background: #fff;
-      border-radius: 16px;
-      box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+      background: var(--pmp-surface-color);
+      border-radius: var(--pmp-radius-md);
+      box-shadow: var(--pmp-shadow-lg);
       width: 480px;
       overflow: hidden;
       -webkit-app-region: no-drag;
     }
     .wizard-header {
-      background: #0073aa;
+      background: var(--pmp-primary-color);
       padding: 32px 32px 24px;
       text-align: center;
-      color: #fff;
+      color: var(--pmp-button-text-color);
     }
     .wizard-header svg {
       width: 72px;
@@ -43,7 +46,6 @@
     }
     .wizard-header p {
       font-size: 13px;
-      opacity: 0.8;
     }
     .steps {
       display: flex;
@@ -55,11 +57,11 @@
       width: 10px;
       height: 10px;
       border-radius: 50%;
-      background: #d2d2d7;
+      background: var(--pmp-border-color);
       transition: all 0.3s;
     }
-    .step-dot.active { background: #0073aa; transform: scale(1.3); }
-    .step-dot.done { background: #34c759; }
+    .step-dot.active { background: var(--pmp-primary-color); transform: scale(1.3); }
+    .step-dot.done { background: var(--pmp-dot-success); }
 
     .wizard-body {
       padding: 24px 32px 32px;
@@ -81,7 +83,7 @@
     }
     .step p.desc {
       font-size: 13px;
-      color: #6e6e73;
+      color: var(--pmp-text-muted);
       margin-bottom: 16px;
       line-height: 1.5;
     }
@@ -91,22 +93,22 @@
       font-size: 13px;
       font-weight: 500;
       margin-bottom: 6px;
-      color: #6e6e73;
+      color: var(--pmp-text-muted);
     }
     input[type="url"], input[type="text"] {
       width: 100%;
       padding: 10px 14px;
       font-size: 15px;
-      border: 2px solid #d2d2d7;
-      border-radius: 10px;
-      background: #fafafa;
-      outline: none;
+      border: 2px solid var(--pmp-border-strong);
+      border-radius: var(--pmp-radius-sm);
+      background: var(--pmp-surface-color);
+      color: inherit;
       transition: all 0.2s;
     }
     input:focus {
-      border-color: #0073aa;
-      background: #fff;
-      box-shadow: 0 0 0 4px rgba(0, 115, 170, 0.12);
+      border-color: var(--pmp-link);
+      background: var(--pmp-surface-color);
+      outline: 2px solid var(--pmp-link); outline-offset: 1px;
     }
     .input-row {
       display: flex;
@@ -120,11 +122,11 @@
       align-items: center;
       justify-content: space-between;
       padding: 12px 0;
-      border-bottom: 1px solid #f0f0f0;
+      border-bottom: 1px solid var(--pmp-border-color);
     }
     .toggle-row:last-child { border-bottom: none; }
     .toggle-label { font-size: 14px; font-weight: 500; }
-    .toggle-desc { font-size: 12px; color: #6e6e73; margin-top: 2px; }
+    .toggle-desc { font-size: 12px; color: var(--pmp-text-muted); margin-top: 2px; }
     .toggle {
       position: relative;
       width: 48px;
@@ -136,7 +138,7 @@
     .toggle .slider {
       position: absolute;
       inset: 0;
-      background: #d2d2d7;
+      background: var(--pmp-border-strong);
       border-radius: 14px;
       cursor: pointer;
       transition: background 0.2s;
@@ -148,13 +150,13 @@
       height: 22px;
       left: 3px;
       top: 3px;
-      background: #fff;
+      background: var(--pmp-on-color);
       border-radius: 50%;
       box-shadow: 0 1px 3px rgba(0,0,0,0.2);
       transition: transform 0.2s;
     }
-    .toggle input:focus-visible + .slider, .btn:focus-visible { outline: 2px solid #0073aa; outline-offset: 2px; }
-    .toggle input:checked + .slider { background: #0073aa; }
+    .toggle input:focus-visible + .slider, .btn:focus-visible { outline: 2px solid var(--pmp-link); outline-offset: 2px; }
+    .toggle input:checked + .slider { background: var(--pmp-primary-color); }
     [hidden] { display: none !important; }
     .toggle input:checked + .slider::before { transform: translateX(20px); }
 
@@ -169,42 +171,43 @@
       font-size: 14px;
       font-weight: 600;
       border: none;
-      border-radius: 10px;
+      border-radius: var(--pmp-radius-sm);
       cursor: pointer;
       transition: all 0.15s;
     }
     .btn-back {
       background: transparent;
-      color: #6e6e73;
+      color: var(--pmp-text-muted);
     }
-    .btn-back:hover { color: #1d1d1f; }
+    .btn-back:hover { color: var(--pmp-text-color); }
     .btn-next {
-      background: #0073aa;
-      color: #fff;
+      background: var(--pmp-primary-color);
+      color: var(--pmp-button-text-color);
       margin-left: auto;
     }
-    .btn-next:hover { background: #005a87; }
+    .btn-next:hover { background: var(--pmp-primary-hover); }
     .btn-next:disabled { opacity: 0.4; cursor: not-allowed; }
     .btn-secondary {
-      background: #e8e8ed;
-      color: #1d1d1f;
+      background: var(--pmp-surface-color);
+      color: var(--pmp-text-color);
+      box-shadow: inset 0 0 0 1px var(--pmp-border-strong);
       white-space: nowrap;
       font-weight: 500;
     }
-    .btn-secondary:hover { background: #d2d2d7; }
+    .btn-secondary:hover { background: var(--pmp-surface-sunken); }
 
     .form-group { margin-bottom: 16px; }
 
     .connection-test {
       margin-top: 12px;
       padding: 10px 14px;
-      border-radius: 8px;
+      border-radius: var(--pmp-radius-sm);
       font-size: 13px;
       display: none;
     }
-    .connection-test.testing { display: block; background: #f0f7ff; color: #0073aa; }
-    .connection-test.success { display: block; background: #f0fff4; color: #1b7a3d; }
-    .connection-test.error { display: block; background: #fff5f5; color: #b3261e; }
+    .connection-test.testing { display: block; background: var(--pmp-info-soft); color: var(--pmp-link); }
+    .connection-test.success { display: block; background: var(--pmp-success-soft); color: var(--pmp-success-text); }
+    .connection-test.error { display: block; background: var(--pmp-danger-soft); color: var(--pmp-danger-text); }
 
     .finish-icon {
       text-align: center;
@@ -218,7 +221,7 @@
       text-align: center;
       font-size: 15px;
       line-height: 1.6;
-      color: #6e6e73;
+      color: var(--pmp-text-muted);
     }
 
     .spinner {
@@ -282,12 +285,12 @@
           </div>
         </div>
         <div class="form-group">
-          <label for="setupSynologyPath">Synology Drive Ordner <span style="font-weight:400;color:#6e6e73;">(optional)</span></label>
+          <label for="setupSynologyPath">Synology Drive Ordner <span style="font-weight:400;color:var(--pmp-text-muted);">(optional)</span></label>
           <div class="input-row">
             <input type="text" id="setupSynologyPath" readonly>
             <button class="btn btn-secondary" id="btnSetupSynology">Wählen…</button>
           </div>
-          <p style="font-size:12px;color:#6e6e73;margin-top:4px;">Lokaler Pfad zum Synology Drive Projektordner. Wird für "Ordner öffnen" benötigt.</p>
+          <p style="font-size:12px;color:var(--pmp-text-muted);margin-top:4px;">Lokaler Pfad zum Synology Drive Projektordner. Wird für "Ordner öffnen" benötigt.</p>
         </div>
         <div class="toggle-row">
           <div>
@@ -319,8 +322,8 @@
       <div class="step" data-step="2">
         <div class="finish-icon">
           <svg viewBox="0 0 80 80" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <circle cx="40" cy="40" r="38" fill="#f0fff4" stroke="#34c759" stroke-width="3"/>
-            <path d="M24 40l10 10 22-22" stroke="#34c759" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="40" cy="40" r="38" fill="var(--pmp-success-soft)" stroke="var(--pmp-dot-success)" stroke-width="3"/>
+            <path d="M24 40l10 10 22-22" stroke="var(--pmp-dot-success)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
         </div>
         <h2 style="text-align:center;">Alles bereit!</h2>
@@ -328,7 +331,7 @@
           Ihre ProjektManager Pro Desktop App ist eingerichtet.<br>
           Klicken Sie auf <strong>App starten</strong>, um loszulegen.
         </p>
-        <div id="setupSummary" style="margin-top:16px; padding:12px 16px; background:#f5f5f7; border-radius:10px; font-size:13px; color:#6e6e73; line-height:1.8;"></div>
+        <div id="setupSummary" style="margin-top:16px; padding:12px 16px; background:var(--pmp-surface-alt); border-radius:var(--pmp-radius-sm); font-size:13px; color:var(--pmp-text-muted); line-height:1.8;"></div>
         <div class="btn-row">
           <button class="btn btn-back" id="btnStep3Back">Zurück</button>
           <button class="btn btn-next" id="btnFinish">App starten</button>

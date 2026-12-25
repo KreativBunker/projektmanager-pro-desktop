@@ -26,6 +26,8 @@ Electron-basierte Desktop-App für ProjektManager Pro (WordPress). Unterstützt 
 - `setup.js` / `setup.html` – Einrichtungsassistent
 - `config.js` / `config.html` – Einstellungsfenster
 - `store.js` – Konfigurationsspeicher (JSON)
+- `theme.js` / `theme-page.js` – Hell/Dunkel der eigenen Fenster, gemeldet vom Portal (kein eigener Schalter)
+- `assets/pmp-tokens.css` – Farbliste, unveränderte Kopie aus projektmanager-pro (Prüfsumme in `tests/theme.test.js`)
 - `electron-builder.config.js` – Build-Konfiguration (eingebunden über `build.extends` in `package.json`; macOS-Signierung abhängig von Zertifikat, siehe `SIGNING.md`)
 - `scripts/` – Build- und Hilfsskripte
 - `assets/` – Icons und Ressourcen

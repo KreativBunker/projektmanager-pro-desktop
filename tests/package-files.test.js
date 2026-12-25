@@ -27,7 +27,8 @@ test('alle geladenen Dateien sind im Paket enthalten', () => {
     }
     for (const m of text.matchAll(/__dirname, '([\w-]+\.(?:js|html))'/g)) queue.push(m[1]);
     for (const m of text.matchAll(/<script src="([^"]+)"/g)) queue.push(m[1]);
+    for (const m of text.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)) queue.push(m[1]);
     for (const m of text.matchAll(/new Audio\('([^']+)'/g)) queue.push(m[1]);
   }
-  for (const file of ['site-view.js', 'preload.js', 'settings-preload.js', 'lib/call-queue.js', 'caller-popup.html']) assert.ok(seen.has(file), file);
+  for (const file of ['site-view.js', 'preload.js', 'settings-preload.js', 'lib/call-queue.js', 'caller-popup.html', 'theme-page.js', 'assets/pmp-tokens.css']) assert.ok(seen.has(file), file);
 });

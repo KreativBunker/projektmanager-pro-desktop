@@ -6,6 +6,7 @@ const store = require('./store');
 const credentialsModule = require('./credentials');
 const threecx = require('./threecx');
 const siteView = require('./site-view');
+const theme = require('./theme');
 const { downloadDir } = require('./downloads');
 const { openExternal } = require('./external');
 const { isFromSite, handleFromSite, handleFromWindows, lockLocalWindow } = require('./ipc-guard');
@@ -187,6 +188,7 @@ function openSetupWizard() {
     maximizable: false,
     title: 'Setup – ProjektManager Pro',
     icon: getIconPath(),
+    backgroundColor: theme.colors().background,
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     webPreferences: {
       preload: path.join(__dirname, 'settings-preload.js'),
@@ -229,7 +231,7 @@ function createMainWindow() {
     ...bounds,
     title: 'ProjektManager Pro',
     icon: getIconPath(),
-    backgroundColor: '#1e1e1e',
+    backgroundColor: theme.colors().background,
     webPreferences: {
       preload: path.join(__dirname, 'shell-preload.js'),
       contextIsolation: true,
@@ -422,6 +424,7 @@ function openConfigWindow() {
     icon: getIconPath(),
     parent: mainWindow,
     modal: !!mainWindow,
+    backgroundColor: theme.colors().background,
     webPreferences: {
       preload: path.join(__dirname, 'settings-preload.js'),
       contextIsolation: true,
@@ -793,7 +796,9 @@ function showDownloadProgress() {
     progressWindow.focus();
     return;
   }
+  const c = theme.colors();
   progressWindow = new BrowserWindow({
+    backgroundColor: c.background,
     width: 380,
     height: 140,
     resizable: false,
@@ -810,11 +815,11 @@ function showDownloadProgress() {
   progressWindow.setMenuBarVisibility(false);
   progressWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`
     <!DOCTYPE html><html><head><style>
-      body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;margin:0;padding:24px;background:#1e1e1e;color:#fff;-webkit-app-region:drag;user-select:none}
+      body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;margin:0;padding:24px;background:${c.background};color:${c.text};-webkit-app-region:drag;user-select:none}
       .label{font-size:14px;margin-bottom:12px}
-      .track{background:#333;border-radius:6px;height:12px;overflow:hidden}
-      .bar{background:#0a84ff;height:100%;width:0%;border-radius:6px;transition:width .3s}
-      .pct{font-size:13px;margin-top:8px;text-align:center;color:#aaa}
+      .track{background:${c.track};border-radius:6px;height:12px;overflow:hidden}
+      .bar{background:#0073aa;height:100%;width:0%;border-radius:6px;transition:width .3s}
+      .pct{font-size:13px;margin-top:8px;text-align:center;color:${c.muted}}
     </style></head><body>
       <div class="label">Update wird heruntergeladen…</div>
       <div class="track"><div id="bar" class="bar"></div></div>

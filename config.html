@@ -4,12 +4,15 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Einstellungen – ProjektManager Pro</title>
+  <script src="theme-page.js"></script>
+  <link rel="stylesheet" href="assets/pmp-tokens.css">
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
+    ::placeholder { color: var(--pmp-placeholder); }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      background: #f5f5f7;
-      color: #1d1d1f;
+      background: var(--pmp-app-bg);
+      color: var(--pmp-text-color);
       padding: 24px;
       -webkit-app-region: no-drag;
       user-select: none;
@@ -34,21 +37,21 @@
       font-size: 13px;
       font-weight: 500;
       margin-bottom: 6px;
-      color: #6e6e73;
+      color: var(--pmp-text-muted);
     }
     input[type="text"], input[type="url"] {
       width: 100%;
       padding: 8px 12px;
       font-size: 14px;
-      border: 1px solid #d2d2d7;
-      border-radius: 8px;
-      background: #fff;
-      outline: none;
+      border: 1px solid var(--pmp-border-strong);
+      border-radius: var(--pmp-radius-sm);
+      background: var(--pmp-surface-color);
+      color: inherit;
       transition: border-color 0.2s;
     }
     input:focus {
-      border-color: #0073aa;
-      box-shadow: 0 0 0 3px rgba(0, 115, 170, 0.15);
+      border-color: var(--pmp-link);
+      outline: 2px solid var(--pmp-link); outline-offset: 1px;
     }
     .row {
       display: flex;
@@ -60,25 +63,26 @@
       padding: 8px 16px;
       font-size: 14px;
       border: none;
-      border-radius: 8px;
+      border-radius: var(--pmp-radius-sm);
       cursor: pointer;
       font-weight: 500;
       transition: background 0.15s;
     }
     .btn-primary {
-      background: #0073aa;
-      color: #fff;
+      background: var(--pmp-primary-color);
+      color: var(--pmp-button-text-color);
       width: 100%;
       padding: 10px;
       margin-top: 8px;
     }
-    .btn-primary:hover { background: #005a87; }
+    .btn-primary:hover { background: var(--pmp-primary-hover); }
     .btn-secondary {
-      background: #e8e8ed;
-      color: #1d1d1f;
+      background: var(--pmp-surface-color);
+      color: var(--pmp-text-color);
+      box-shadow: inset 0 0 0 1px var(--pmp-border-strong);
       white-space: nowrap;
     }
-    .btn-secondary:hover { background: #d2d2d7; }
+    .btn-secondary:hover { background: var(--pmp-surface-sunken); }
     .toggle-row {
       display: flex;
       align-items: center;
@@ -95,7 +99,7 @@
     .toggle .slider {
       position: absolute;
       inset: 0;
-      background: #d2d2d7;
+      background: var(--pmp-border-strong);
       border-radius: 12px;
       cursor: pointer;
       transition: background 0.2s;
@@ -107,16 +111,16 @@
       height: 20px;
       left: 2px;
       top: 2px;
-      background: #fff;
+      background: var(--pmp-on-color);
       border-radius: 50%;
       transition: transform 0.2s;
     }
-    .toggle input:focus-visible + .slider { outline: 2px solid #0073aa; outline-offset: 2px; }
-    .toggle input:checked + .slider { background: #0073aa; }
+    .toggle input:focus-visible + .slider { outline: 2px solid var(--pmp-link); outline-offset: 2px; }
+    .toggle input:checked + .slider { background: var(--pmp-primary-color); }
     .toggle input:checked + .slider::before { transform: translateX(20px); }
     .hint {
       font-size: 12px;
-      color: #6e6e73;
+      color: var(--pmp-text-muted);
       margin-top: 4px;
     }
     .status {
@@ -126,12 +130,12 @@
       min-height: 20px;
     }
     .status-inline { font-size: 12px; margin-top: 4px; }
-    .status-inline.success { color: #1b7a3d; }
-    .status-inline.error { color: #b3261e; }
-    .btn:focus-visible { outline: 2px solid #0073aa; outline-offset: 2px; }
+    .status-inline.success { color: var(--pmp-success-text); }
+    .status-inline.error { color: var(--pmp-danger-text); }
+    .btn:focus-visible { outline: 2px solid var(--pmp-link); outline-offset: 2px; }
     [hidden] { display: none !important; }
-    .status.success { color: #1b7a3d; }
-    .status.error { color: #b3261e; }
+    .status.success { color: var(--pmp-success-text); }
+    .status.error { color: var(--pmp-danger-text); }
   </style>
 </head>
 <body>
@@ -209,7 +213,7 @@
   <p class="hint" id="autoLoginHint">Zugangsdaten werden verschlüsselt gespeichert (Schlüsselbund des Systems) und nur zum Anmelden an der oben eingetragenen Adresse über https verwendet. Beim Abmelden werden sie gelöscht.</p>
   <button class="btn btn-secondary" id="btnClearCreds" style="display:none; width:100%; margin-top:8px;">Gespeicherte Zugangsdaten entfernen</button>
 
-  <hr style="border:none;border-top:1px solid #d2d2d7;margin:24px 0 16px;">
+  <hr style="border:none;border-top:1px solid var(--pmp-border-color);margin:24px 0 16px;">
   <h1 style="font-size:16px;">3CX-Telefonie</h1>
 
   <div class="toggle-row">

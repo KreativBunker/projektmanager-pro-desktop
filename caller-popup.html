@@ -4,23 +4,26 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Eingehender Anruf</title>
+  <script src="theme-page.js"></script>
+  <link rel="stylesheet" href="assets/pmp-tokens.css">
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
+    ::placeholder { color: var(--pmp-placeholder); }
     html, body { height: 100%; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      background: #ffffff;
-      color: #1d1d1f;
+      background: var(--pmp-surface-color);
+      color: var(--pmp-text-color);
       overflow: hidden;
-      border: 1px solid #d2d2d7;
-      border-radius: 12px;
+      border: 1px solid var(--pmp-border-color);
+      border-radius: var(--pmp-radius-md);
       display: flex;
       flex-direction: column;
       user-select: none;
     }
     .header {
-      background: #0073aa;
-      color: #fff;
+      background: var(--pmp-primary-color);
+      color: var(--pmp-button-text-color);
       padding: 10px 14px;
       display: flex;
       align-items: center;
@@ -37,94 +40,94 @@
       background: none; border: none; color: inherit; padding: 0;
     }
     .header .close:hover { background: rgba(255,255,255,.2); }
-    .header .close:focus-visible { outline: 2px solid #fff; }
+    .header .close:focus-visible { outline: 2px solid var(--pmp-button-text-color); }
     .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-    .call-tabs { display: flex; gap: 4px; padding: 6px 10px 0; background: #ececf0; flex: 0 0 auto; overflow-x: auto; }
+    .call-tabs { display: flex; gap: 4px; padding: 6px 10px 0; background: var(--pmp-surface-sunken); flex: 0 0 auto; overflow-x: auto; }
     .call-tabs[hidden] { display: none; }
     .call-tab {
-      font: inherit; font-size: 12px; padding: 5px 10px; border: 1px solid #d2d2d7; border-bottom: none;
-      border-radius: 6px 6px 0 0; background: #f5f5f7; color: #1d1d1f; cursor: pointer; white-space: nowrap;
+      font: inherit; font-size: 12px; padding: 5px 10px; border: 1px solid var(--pmp-border-color); border-bottom: none;
+      border-radius: 6px 6px 0 0; background: var(--pmp-surface-alt); color: var(--pmp-text-color); cursor: pointer; white-space: nowrap;
       max-width: 220px; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto;
     }
-    .call-tab[aria-selected="true"] { background: #fff; font-weight: 600; }
-    .call-tab:focus-visible, .btn:focus-visible, summary:focus-visible { outline: 2px solid #0073aa; outline-offset: 1px; }
+    .call-tab[aria-selected="true"] { background: var(--pmp-surface-color); font-weight: 600; }
+    .call-tab:focus-visible, .btn:focus-visible, summary:focus-visible { outline: 2px solid var(--pmp-link); outline-offset: 1px; }
     .lookup-error {
       margin-bottom: 10px; padding: 8px 10px; font-size: 12px;
-      background: #fff1f0; border: 1px solid #ffc9c5; border-radius: 8px; color: #b3261e;
+      background: var(--pmp-danger-soft); border: 1px solid var(--pmp-danger-text); border-radius: var(--pmp-radius-sm); color: var(--pmp-danger-text);
     }
-    .caption, .field .caption { font-size: 11px; text-transform: uppercase; letter-spacing: .3px; color: #6e6e73; margin-bottom: 4px; }
-    .small { font-size: 12px; color: #6e6e73; }
+    .caption, .field .caption { font-size: 11px; text-transform: uppercase; letter-spacing: .3px; color: var(--pmp-text-muted); margin-bottom: 4px; }
+    .small { font-size: 12px; color: var(--pmp-text-muted); }
     .body { padding: 14px; flex: 1 1 auto; overflow-y: auto; }
     .name { font-size: 19px; font-weight: 700; line-height: 1.2; }
-    .firma { font-size: 13px; color: #6e6e73; margin-top: 2px; }
-    .meta { font-size: 13px; color: #1d1d1f; margin-top: 8px; }
+    .firma { font-size: 13px; color: var(--pmp-text-muted); margin-top: 2px; }
+    .meta { font-size: 13px; color: var(--pmp-text-color); margin-top: 8px; }
     .meta .num { font-variant-numeric: tabular-nums; font-weight: 600; }
     .contact-tag {
       display: inline-block; margin-top: 8px;
-      background: #eef6fb; color: #0073aa; font-size: 12px; font-weight: 600;
+      background: var(--pmp-info-soft); color: var(--pmp-link); font-size: 12px; font-weight: 600;
       padding: 2px 8px; border-radius: 10px;
     }
-    .unknown .name { color: #6e6e73; }
+    .unknown .name { color: var(--pmp-text-muted); }
     .last-reason {
       margin-top: 12px; padding: 8px 10px;
-      background: #fff8e6; border: 1px solid #f3e2b3; border-radius: 8px;
+      background: var(--pmp-warning-soft); border: 1px solid var(--pmp-warning-text); border-radius: var(--pmp-radius-sm);
     }
     .last-reason-label {
       font-size: 11px; text-transform: uppercase; letter-spacing: .3px;
-      color: #9a7b1a; font-weight: 700; margin-bottom: 3px;
+      color: var(--pmp-warning-text); font-weight: 700; margin-bottom: 3px;
     }
-    .last-reason-text { font-size: 13px; color: #1d1d1f; white-space: pre-wrap; }
-    .last-reason-meta { font-size: 11px; color: #6e6e73; margin-top: 4px; }
+    .last-reason-text { font-size: 13px; color: var(--pmp-text-color); white-space: pre-wrap; }
+    .last-reason-meta { font-size: 11px; color: var(--pmp-text-muted); margin-top: 4px; }
     .field { margin-top: 12px; }
-    .field label { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .3px; color: #6e6e73; margin-bottom: 4px; }
+    .field label { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .3px; color: var(--pmp-text-muted); margin-bottom: 4px; }
     .field select, .field input[type="text"], .field textarea {
       width: 100%; padding: 7px 10px; font-size: 13px; font-family: inherit;
-      border: 1px solid #d2d2d7; border-radius: 8px; background: #fff; outline: none; color: #1d1d1f;
+      border: 1px solid var(--pmp-border-strong); border-radius: var(--pmp-radius-sm); background: var(--pmp-surface-color); color: var(--pmp-text-color);
     }
     .field textarea { resize: vertical; min-height: 56px; }
     .field select:focus, .field input:focus, .field textarea:focus {
-      border-color: #0073aa; box-shadow: 0 0 0 3px rgba(0,115,170,.15);
+      border-color: var(--pmp-link); outline: 2px solid var(--pmp-link); outline-offset: 1px;
     }
-    .footer { padding: 10px 14px; border-top: 1px solid #ececf0; display: flex; gap: 8px; flex: 0 0 auto; }
+    .footer { padding: 10px 14px; border-top: 1px solid var(--pmp-border-color); display: flex; gap: 8px; flex: 0 0 auto; }
     .btn {
-      -webkit-app-region: no-drag; flex: 1; padding: 9px; border: none; border-radius: 8px;
+      -webkit-app-region: no-drag; flex: 1; padding: 9px; border: none; border-radius: var(--pmp-radius-sm);
       font-size: 13px; font-weight: 600; cursor: pointer;
     }
-    .btn-primary { background: #0073aa; color: #fff; }
-    .btn-primary:hover { background: #005a87; }
-    .btn-secondary { background: #e8e8ed; color: #1d1d1f; }
-    .btn-secondary:hover { background: #d2d2d7; }
+    .btn-primary { background: var(--pmp-primary-color); color: var(--pmp-button-text-color); }
+    .btn-primary:hover { background: var(--pmp-primary-hover); }
+    .btn-secondary { background: var(--pmp-surface-color); color: var(--pmp-text-color); box-shadow: inset 0 0 0 1px var(--pmp-border-strong); }
+    .btn-secondary:hover { background: var(--pmp-surface-sunken); }
     .status { font-size: 12px; margin-top: 8px; min-height: 16px; }
-    .status.ok { color: #1b7a3d; }
-    .status.err { color: #b3261e; }
+    .status.ok { color: var(--pmp-success-text); }
+    .status.err { color: var(--pmp-danger-text); }
     .answered {
-      background: #e9f9ee; color: #1b7a3d; font-size: 12px; font-weight: 600;
-      padding: 6px 14px; border-bottom: 1px solid #cdeed7; flex: 0 0 auto;
+      background: var(--pmp-success-soft); color: var(--pmp-success-text); font-size: 12px; font-weight: 600;
+      padding: 6px 14px; border-bottom: 1px solid var(--pmp-success-text); flex: 0 0 auto;
     }
     .answered[hidden] { display: none; }
     .add-contact {
       margin-top: 12px; padding: 8px 10px;
-      border: 1px solid #d2d2d7; border-radius: 8px; background: #fafafc;
+      border: 1px solid var(--pmp-border-color); border-radius: var(--pmp-radius-sm); background: var(--pmp-surface-alt);
     }
-    .add-contact summary { font-size: 13px; font-weight: 600; color: #0073aa; cursor: pointer; }
+    .add-contact summary { font-size: 13px; font-weight: 600; color: var(--pmp-link); cursor: pointer; }
     .add-contact .field { margin-top: 8px; }
     .field-row { display: flex; gap: 8px; }
     .field-row .field { flex: 1; min-width: 0; }
     .search-results {
       margin-top: 4px; max-height: 120px; overflow-y: auto;
-      border: 1px solid #d2d2d7; border-radius: 8px; background: #fff;
+      border: 1px solid var(--pmp-border-color); border-radius: var(--pmp-radius-sm); background: var(--pmp-surface-color);
     }
     .search-results[hidden] { display: none; }
     .search-result { padding: 6px 10px; font-size: 13px; cursor: pointer; }
-    .search-result:hover, .search-result[aria-selected="true"] { background: #eef6fb; }
-    .search-none { padding: 6px 10px; font-size: 12px; color: #6e6e73; }
+    .search-result:hover, .search-result[aria-selected="true"] { background: var(--pmp-info-soft); }
+    .search-none { padding: 6px 10px; font-size: 12px; color: var(--pmp-text-muted); }
     .btn-inline { margin-top: 10px; width: 100%; flex: none; }
     .btn:disabled { opacity: .6; cursor: default; }
   </style>
 </head>
 <body>
   <div class="header">
-    <svg class="ring" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <svg class="ring" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"></path>
     </svg>
     <span class="label">Eingehender Anruf</span>

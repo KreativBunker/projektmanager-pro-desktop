@@ -4,20 +4,21 @@
   <meta charset="UTF-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
   <title>ProjektManager Pro</title>
+  <script src="theme-page.js"></script>
+  <link rel="stylesheet" href="assets/pmp-tokens.css">
   <style>
     :root {
       --bar-h: 40px;
       --banner-h: 36px;
-      --bg: #1e1e1e;
-      --bg-tab: #2a2a2a;
-      --bg-tab-active: #3a3a3a;
-      --fg: #f2f2f2;
-      --fg-dim: #a0a0a0;
-      --border: #3c3c3c;
-      --ok: #34c759;
-      --warn: #ffcc00;
-      --bad: #ff453a;
-      --info: #0a84ff;
+      --bg: var(--pmp-surface-sunken);
+      --bg-tab: var(--pmp-surface-alt);
+      --bg-tab-active: var(--pmp-surface-raised);
+      --fg: var(--pmp-text-color);
+      --fg-dim: var(--pmp-text-muted);
+      --border: var(--pmp-border-color);
+      --ok: var(--pmp-dot-success);
+      --warn: var(--pmp-dot-warning);
+      --bad: var(--pmp-dot-danger);
     }
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg);
@@ -40,16 +41,16 @@
     .tab .dot.disabled { background: var(--fg-dim); }
     .tab .sub { font-size: 11px; color: var(--fg-dim); }
     .tab.active .sub { color: var(--fg); }
-    .tab .sub.offline, .tab .sub.error { color: var(--bad); font-weight: 600; }
-    .tab .sub.login { color: var(--warn); }
+    .tab .sub.offline, .tab .sub.error { color: var(--pmp-danger-text); font-weight: 600; }
+    .tab .sub.login { color: var(--pmp-warning-text); }
     @keyframes pulse { from { opacity: 1; } to { opacity: 0.35; } }
 
     #spacer { flex: 1; -webkit-app-region: drag; }
     #statuspill { display: flex; align-items: center; gap: 8px; padding: 0 14px; font-size: 12px; color: var(--fg-dim); }
     #statuspill .dot { width: 9px; height: 9px; border-radius: 50%; }
-    #statuspill.offline, #statuspill.error { color: var(--bad); font-weight: 600; }
-    #statuspill.login { color: var(--warn); }
-    #statuspill.online { color: var(--ok); }
+    #statuspill.offline, #statuspill.error { color: var(--pmp-danger-text); font-weight: 600; }
+    #statuspill.login { color: var(--pmp-warning-text); }
+    #statuspill.online { color: var(--pmp-success-text); }
     #statuspill .dot.online { background: var(--ok); }
     #statuspill .dot.connecting { background: var(--warn); }
     #statuspill .dot.login { background: var(--warn); }
@@ -63,8 +64,8 @@
 
     /* Banner (oberhalb der eingebetteten 3CX-Ansicht) */
     #banner { display: none; height: var(--banner-h); align-items: center; gap: 12px; padding: 0 14px; font-size: 13px;
-      background: #4a1a18; color: #ffd6d3; border-bottom: 1px solid #7a2b27; }
-    #banner.login, #banner.connecting { background: #4a3d0f; color: #fff0b3; border-bottom-color: #7a6520; }
+      background: var(--pmp-danger-soft); color: var(--pmp-danger-text); border-bottom: 1px solid var(--border); }
+    #banner.login, #banner.connecting { background: var(--pmp-warning-soft); color: var(--pmp-warning-text); }
     #banner .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--bad); flex: none; }
     #banner.login .dot, #banner.connecting .dot { background: var(--warn); }
     #banner .text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -73,7 +74,7 @@
     /* Platzhalter (wenn die 3CX-Ansicht nicht angezeigt werden kann) */
     #placeholder { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; padding: 24px; }
     body.show-placeholder #placeholder { display: flex; }
-    .card { width: min(560px, 100%); background: var(--bg-tab); border: 1px solid var(--border); border-radius: 12px; padding: 28px 28px 24px; }
+    .card { width: min(560px, 100%); background: var(--pmp-surface-color); border: 1px solid var(--border); border-radius: 12px; padding: 28px 28px 24px; }
     .card .head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
     .card .head .big { width: 14px; height: 14px; border-radius: 50%; background: var(--bad); flex: none; }
     .card.disabled .head .big { background: var(--fg-dim); }
@@ -85,11 +86,11 @@
     .card .meta { font-size: 12px; color: var(--fg-dim); margin-top: 10px; }
     .card .actions { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
 
-    button:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
-    button:not(.tab) { font: inherit; padding: 7px 14px; border-radius: 7px; border: 1px solid var(--border); background: #444; color: var(--fg); cursor: pointer; }
-    button:not(.tab):hover { background: #505050; }
-    button.primary:not(.tab) { background: var(--info); border-color: var(--info); }
-    button.primary:not(.tab):hover { background: #2a94ff; }
+    button:focus-visible { outline: 2px solid var(--pmp-link); outline-offset: -2px; }
+    button:not(.tab) { font: inherit; padding: 7px 14px; border-radius: var(--pmp-radius-sm); border: 1px solid var(--pmp-border-strong); background: var(--pmp-surface-color); color: var(--fg); cursor: pointer; }
+    button:not(.tab):hover { background: var(--pmp-surface-sunken); }
+    button.primary:not(.tab) { background: var(--pmp-primary-color); border-color: var(--pmp-primary-color); color: var(--pmp-button-text-color); }
+    button.primary:not(.tab):hover { background: var(--pmp-primary-hover); }
     button.small:not(.tab) { padding: 3px 9px; font-size: 11px; }
   </style>
 </head>
