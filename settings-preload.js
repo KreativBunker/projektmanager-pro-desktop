@@ -16,3 +16,9 @@ contextBridge.exposeInMainWorld('pmpSettings', {
     available: () => ipcRenderer.invoke('credentials:available')
   }
 });
+
+// Hell oder Dunkel, wie im Portal gewählt (theme.js, theme-page.js).
+contextBridge.exposeInMainWorld('pmpTheme', {
+  initial: ipcRenderer.sendSync('theme:get'),
+  onChange: (callback) => ipcRenderer.on('theme:changed', (_event, theme) => callback(theme)),
+});

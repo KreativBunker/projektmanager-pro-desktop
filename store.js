@@ -19,6 +19,8 @@ const defaults = {
   authorLogin: '',
   // Adresse, für die die gespeicherten Zugangsdaten gelten (nur dort einsetzen).
   credentialsOrigin: '',
+  // Zuletzt vom Portal gemeldete Darstellung ('light' | 'dark')
+  theme: 'light',
   windowBounds: { width: 1280, height: 800 },
   // 3CX-Integration
   threecxEnabled: false,

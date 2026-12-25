@@ -23,6 +23,7 @@
 const { BrowserWindow, WebContentsView, session, net, screen, systemPreferences } = require('electron');
 const path = require('path');
 const store = require('./store');
+const theme = require('./theme');
 const credentials = require('./credentials');
 const { openExternal } = require('./external');
 const { handleFromWindows, lockLocalWindow } = require('./ipc-guard');
@@ -403,6 +404,7 @@ function showCallerPopup(payload) {
       skipTaskbar: true,
       alwaysOnTop: true,
       show: false,
+      backgroundColor: theme.colors().background,
       icon: helpers.getIconPath(),
       webPreferences: {
         preload: path.join(__dirname, 'caller-popup-preload.js'),

@@ -22,6 +22,18 @@ if (ipcRenderer.sendSync('site:is-portal') === true) {
     isDesktopApp: true
   });
 
+  // Hell/Dunkel des Portals an die App melden. Seiten ohne Angabe (Anmeldung,
+  // Backend) melden nichts, die App behält dann ihre Darstellung.
+  window.addEventListener('DOMContentLoaded', () => {
+    const html = document.documentElement;
+    const report = () => {
+      const theme = html.getAttribute('data-pmp-theme');
+      if (theme) ipcRenderer.send('site:theme', theme);
+    };
+    report();
+    new MutationObserver(report).observe(html, { attributes: true, attributeFilter: ['data-pmp-theme'] });
+  });
+
   // „Automatisch angemeldet bleiben“: Eingaben im WordPress- bzw.
   // Portal-Anmeldeformular melden. Ob und wann sie gespeichert werden,
   // entscheidet der Hauptprozess.

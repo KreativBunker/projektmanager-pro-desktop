@@ -30,6 +30,7 @@ Die App prüft beim Start automatisch auf neue Versionen. Wenn ein Update verfü
 
 - **Lokale Dateien öffnen**: Downloads werden automatisch lokal gespeichert und mit dem Standard-Programm geöffnet.
 - **Download-Ordner**: Konfigurierbar über die Einstellungen.
+- **Hell/Dunkel**: Die Fenster der App folgen der Auswahl im Portal („Mein Konto“ → „Darstellung“, ab ProjektManager Pro 2.103.0). Der 3CX-Web-Client behält sein eigenes Aussehen.
 - **Native Benachrichtigungen**: Download-Abschluss-Meldungen direkt im OS.
 - **Menüleiste**: Vollständige deutsche Menüleiste (Datei, Bearbeiten, Ansicht, Fenster).
 - **Fensterposition merken**: Die App merkt sich Größe und Position.

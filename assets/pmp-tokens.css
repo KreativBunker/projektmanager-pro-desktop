@@ -1,0 +1,188 @@
+/**
+ * ProjektManager Pro – gemeinsame Farbliste für Portal und Zeiterfassung.
+ *
+ * Einzige Stelle für gemeinsame Farben, Radien und Schatten. Wird vor allen
+ * anderen Portal-Stylesheets geladen (Abhängigkeit von pmp-frontend-css).
+ * Die Zeiterfassung liefert dieselbe Datei mit; Tests in beiden Plugins
+ * prüfen, dass sie gleich bleiben.
+ *
+ *   -color   Flächen mit weißer Schrift (on-color), Firmenfarbe mit button-text-color
+ *   -text    Schrift, auch auf der passenden -soft-Fläche
+ *   -link    Schrift in Firmenfarbe
+ *   dot-     Punkte und Statusstreifen
+ *   border-color nur Zierlinie, Bedienelemente nehmen border-strong
+ *
+ * --pmp-setting-* kommt aus den Einstellungen (includes/frontend-colors.php).
+ *
+ * Hell gilt immer, Dunkel nur mit data-pmp-theme="dark" am <html>
+ * (includes/darstellung.php) und nie beim Drucken. Ein Element mit
+ * data-pmp-theme="light" bleibt auch im Dunkelmodus hell.
+ */
+:root,
+[data-pmp-theme="light"] {
+    color-scheme: light;
+
+    /* Schrift und Übergänge */
+    --pmp-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+    --pmp-transition: 0.18s cubic-bezier(0.4, 0, 0.2, 1);
+
+    /* Firmenfarbe */
+    --pmp-primary-color: var(--pmp-setting-primary, #0073aa);
+    --pmp-primary-hover: var(--pmp-setting-primary-hover, #006291);
+    --pmp-primary-soft: var(--pmp-setting-primary-soft, #e6f1f7);
+    --pmp-link: var(--pmp-setting-link, #00689a);
+    --pmp-button-text-color: var(--pmp-setting-primary-text, #ffffff);
+    --pmp-accent-color: var(--pmp-setting-primary, #0073aa);
+
+    /* Flächen */
+    --pmp-app-bg: var(--pmp-setting-bg, #f3f5f8);
+    --pmp-surface-color: var(--pmp-setting-card-bg, #ffffff);
+    --pmp-surface-alt: #f7f9fb;
+    --pmp-surface-sunken: #edf0f4;
+    --pmp-surface-raised: #ffffff;
+
+    /* Linien */
+    --pmp-border-color: #dde3ea;
+    --pmp-border-strong: #76838f;
+
+    /* Schrift */
+    --pmp-text-color: var(--pmp-setting-text, #17212d);
+    --pmp-text-muted: #526070;
+
+    --pmp-placeholder: #6a7684;
+    --pmp-on-color: #ffffff;
+
+    /* Graue und dunkle Flächen mit weißer Schrift (Nebenknöpfe, Hinweisblasen) */
+    --pmp-neutral-color: #56626f;
+    --pmp-inverse-color: #17212d;
+    --pmp-loading: rgba(255, 255, 255, 0.45);
+
+    /* Bedeutung */
+    --pmp-success-color: #177a3e;
+    --pmp-success-soft: #e4f5ea;
+    --pmp-success-text: #14653a;
+    --pmp-success-hover: #14653a;
+    --pmp-warning-color: #b45309;
+    --pmp-warning-soft: #fdf1dc;
+    --pmp-warning-text: #854109;
+    --pmp-danger-color: #c62828;
+    --pmp-danger-soft: #fdeaea;
+    --pmp-danger-text: #a61b1b;
+    --pmp-info-color: #0073aa;
+    --pmp-info-soft: #e6f2f8;
+    --pmp-info-text: #005f8c;
+    --pmp-info-hover: #005f8c;
+    --pmp-violet-color: #6d4bc2;
+    --pmp-violet-soft: #f0ebfc;
+    --pmp-violet-text: #5836a8;
+    --pmp-violet-hover: #5836a8;
+    /* Zellen in Board und Projektliste, aus den Statusfarben der Einstellungen */
+    --pmp-status-offen-soft: var(--pmp-setting-status-offen-soft, #edf0f4);
+    --pmp-status-freigegeben-soft: var(--pmp-setting-status-freigegeben-soft, #e4f5ea);
+
+    --pmp-dot-neutral: #76838f;
+    --pmp-dot-success: #1f9d50;
+    --pmp-dot-warning: #c26a05;
+    --pmp-dot-danger: #d92d2d;
+    --pmp-dot-info: #0a84c0;
+    --pmp-dot-violet: #7c5cd6;
+
+    /* Wartet auf Feedback: ab sofort, ab 3 Tagen, ab 7 Tagen */
+    --pmp-wait-1: #fdf1dc;
+    --pmp-wait-2: #fbdcc4;
+    --pmp-wait-3: #fcdad7;
+
+    /* Zeiterfassung: Tagesarten, Schrift darauf immer --pmp-text-color */
+    --pmp-day-planned: #c6e4f7;
+    --pmp-day-work: #f79a3c;
+    --pmp-day-sick: #f9bcbc;
+    --pmp-day-vacation: #afe5c1;
+    --pmp-day-holiday: #ffe384;
+
+    /* Ecken */
+    --pmp-radius-xs: 6px;
+    --pmp-radius-sm: 8px;
+    --pmp-radius-md: 12px;
+    --pmp-radius-lg: 12px;
+    --pmp-radius-pill: 999px;
+
+    /* Schatten */
+    --pmp-shadow-xs: 0 1px 2px rgba(23, 33, 45, 0.06);
+    --pmp-shadow-sm: 0 1px 3px rgba(23, 33, 45, 0.08);
+    --pmp-shadow-md: 0 4px 12px rgba(23, 33, 45, 0.1);
+    --pmp-shadow-lg: 0 16px 40px rgba(23, 33, 45, 0.18);
+    --pmp-focus-ring: 0 0 0 2px var(--pmp-surface-color), 0 0 0 4px var(--pmp-link);
+}
+
+@media screen {
+    [data-pmp-theme="dark"] {
+        color-scheme: dark;
+
+        --pmp-primary-color: var(--pmp-setting-dark-primary, #0073aa);
+        --pmp-primary-hover: var(--pmp-setting-dark-primary-hover, #006291);
+        --pmp-primary-soft: var(--pmp-setting-dark-primary-soft, #14364a);
+        --pmp-link: var(--pmp-setting-dark-link, #6bbfea);
+        --pmp-button-text-color: var(--pmp-setting-dark-primary-text, #ffffff);
+        --pmp-accent-color: var(--pmp-setting-dark-primary, #0073aa);
+
+        --pmp-app-bg: #12171d;
+        --pmp-surface-color: #1b222b;
+        --pmp-surface-alt: #212a34;
+        --pmp-surface-sunken: #161c23;
+        --pmp-surface-raised: #26303b;
+
+        --pmp-border-color: #323d4a;
+        --pmp-border-strong: #748396;
+
+        --pmp-text-color: #e7ebf0;
+        --pmp-text-muted: #a7b3c0;
+        --pmp-placeholder: #95a2b1;
+        --pmp-neutral-color: #4d5a69;
+        --pmp-inverse-color: #3a4654;
+        --pmp-loading: rgba(18, 23, 29, 0.45);
+
+        --pmp-success-color: #1c7f43;
+        --pmp-success-soft: #173626;
+        --pmp-success-text: #7fd6a0;
+        --pmp-success-hover: #17683a;
+        --pmp-warning-color: #b45309;
+        --pmp-warning-soft: #3d2c14;
+        --pmp-warning-text: #f3bd6b;
+        --pmp-danger-color: #c93a3a;
+        --pmp-danger-soft: #432222;
+        --pmp-danger-text: #ffa3a0;
+        --pmp-info-color: #0073aa;
+        --pmp-info-soft: #14364a;
+        --pmp-info-text: #8accef;
+        --pmp-info-hover: #006291;
+        --pmp-violet-color: #7a5bd0;
+        --pmp-violet-soft: #30274d;
+        --pmp-violet-text: #c6b3ff;
+        --pmp-violet-hover: #6547b8;
+
+        --pmp-status-offen-soft: var(--pmp-setting-dark-status-offen-soft, #26303b);
+        --pmp-status-freigegeben-soft: var(--pmp-setting-dark-status-freigegeben-soft, #173626);
+
+        --pmp-dot-neutral: #8a97a6;
+        --pmp-dot-success: #43c477;
+        --pmp-dot-warning: #f2a33c;
+        --pmp-dot-danger: #ff6b66;
+        --pmp-dot-info: #4db4ea;
+        --pmp-dot-violet: #a78bfa;
+
+        --pmp-wait-1: #3a2c17;
+        --pmp-wait-2: #57321a;
+        --pmp-wait-3: #632629;
+
+        --pmp-day-planned: #245a7a;
+        --pmp-day-work: #a0560f;
+        --pmp-day-sick: #93383d;
+        --pmp-day-vacation: #277044;
+        --pmp-day-holiday: #726218;
+
+        --pmp-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
+        --pmp-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
+        --pmp-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
+        --pmp-shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.55);
+    }
+}

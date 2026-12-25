@@ -8,6 +8,7 @@ const { app, WebContentsView, session } = require('electron');
 const path = require('path');
 const store = require('./store');
 const credentials = require('./credentials');
+const theme = require('./theme');
 const downloads = require('./downloads');
 const { openExternal } = require('./external');
 const { isFromSite } = require('./ipc-guard');
@@ -155,7 +156,7 @@ function attachLoadState(wc) {
   wc.on('did-start-navigation', (details) => {
     if (!details.isMainFrame || details.isSameDocument) return;
     load.attemptFailed = false;
-    if (isLogoutUrl(details.url)) credentials.clearCredentials();
+    if (isLogoutUrl(details.url)) forgetAccount();
   });
   wc.on('did-fail-load', (_e, code, desc, url, isMainFrame) => {
     if (!isMainFrame || code === -3) return; // -3: Navigation ersetzt/abgebrochen, kein Fehler
@@ -219,9 +220,15 @@ function onLoginSubmitted(event, data) {
   pendingLogin = { username: data.username, password: data.password, origin };
 }
 
+// Nach dem Abmelden gehört auch die Darstellung nicht mehr zum Konto.
+function forgetAccount() {
+  credentials.clearCredentials();
+  theme.set('light');
+}
+
 async function logout() {
   await getSession().clearStorageData({ storages: ['cookies'] });
-  credentials.clearCredentials();
+  forgetAccount();
   pendingLogin = null;
   open();
 }
@@ -243,8 +250,12 @@ function create(win) {
       partition: PERSIST_PARTITION
     }
   });
+  // Bis zur ersten Seite in der gewählten Darstellung, danach Weiß wie im Browser
+  // (Seiten ohne eigenen Hintergrund haben schwarze Schrift).
+  view.setBackgroundColor(theme.colors().background);
   win.contentView.addChildView(view);
   const wc = view.webContents;
+  wc.once('did-finish-load', () => { if (view) view.setBackgroundColor('#ffffff'); });
   wc.on('page-title-updated', (_e, title) => helpers.onTitle(title));
   guardNavigation(wc, false);
   attachLoadState(wc);
